@@ -1,0 +1,607 @@
+// STREAMBOX - Player Page (Fullscreen)
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { storage } from '../services/storage';
+import { Player } from '../player/Player';
+import { UIContentItem, ContentType } from '../models';
+import { useTVMode } from '../hooks/useTVMode';
+
+interface EpisodeProgress {
+  id: string;
+  contentId: string;
+  providerId: string;
+  contentType: ContentType;
+  streamUrl: string;
+  position: number;
+  duration: number;
+  percentage: number;
+  startedAt: number;
+  lastPlayedAt: number;
+  completed: boolean;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  seriesId?: string;
+}
+
+export function PlayerPage() {
+  const { type, id } = useParams<{ type: string; id: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isTVMode } = useTVMode();
+  
+  const [content, setContent] = useState<UIContentItem | null>(null);
+  const [relatedContent, setRelatedContent] = useState<UIContentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
+  const [progress, setProgress] = useState<EpisodeProgress | null>(null);
+
+  // Get continue position from URL or progress
+  const resumeFrom = location.state?.resumeFrom as number | undefined;
+
+  useEffect(() => {
+    loadContent();
+  }, [type, id]);
+
+  // Always start playback at the top of the page (player links come from long lists)
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [type, id]);
+
+  const loadContent = async () => {
+    if (!type || !id) {
+      setError('Parámetros inválidos');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const contentType = type as ContentType;
+      const item = await storage.content.getById(id);
+      
+      if (!item) {
+        setError('Contenido no encontrado');
+        setLoading(false);
+        return;
+      }
+
+      setContent(item);
+
+      // Fetch detailed track metadata (audio/subtitle) from Xtream API if not already stored
+      const xtreamId = item.metadata?.xtreamId;
+      const xtreamSeriesId = item.metadata?.xtreamSeriesId;
+
+      async function fetchMovieTracks() {
+        const provider = await storage.providers.getById(item.providerId);
+        if (!provider) return;
+        const base = provider.config.baseUrl || provider.config.url || '';
+        const baseUrl = /:\d+$/.test(base) ? base : `${base}:8080`;
+        const infoRes = await fetch(
+          `${baseUrl}/player_api.php?username=${encodeURIComponent(provider.config.username || '')}&password=${encodeURIComponent(provider.config.password || '')}&action=get_vod_info&vod_id=${encodeURIComponent(String(xtreamId))}`,
+          { signal: AbortSignal.timeout(15000) }
+        );
+        if (infoRes.ok) {
+          const info = await infoRes.json();
+          const infoData = info.info || {};
+          const audioTracks = Array.isArray(infoData.audio) ? infoData.audio : infoData.audio ? [infoData.audio] : [];
+          const subtitleTracks = Array.isArray(infoData.subtitle) ? infoData.subtitle : infoData.subtitle ? [infoData.subtitle] : [];
+          if (audioTracks.length || subtitleTracks.length) {
+            const updatedContent = {
+              ...item,
+              metadata: {
+                ...item.metadata,
+                audioTracks: audioTracks.length ? audioTracks : undefined,
+                subtitleTracks: subtitleTracks.length ? subtitleTracks : undefined,
+              },
+            };
+            await storage.content.save(updatedContent);
+            setContent(updatedContent);
+          }
+        }
+      }
+
+      async function fetchSeriesTracks() {
+        const provider = await storage.providers.getById(item.providerId);
+        if (!provider) return;
+        const base = provider.config.baseUrl || provider.config.url || '';
+        const baseUrl = /:\d+$/.test(base) ? base : `${base}:8080`;
+        const infoRes = await fetch(
+          `${baseUrl}/player_api.php?username=${encodeURIComponent(provider.config.username || '')}&password=${encodeURIComponent(provider.config.password || '')}&action=get_series_info&series_id=${encodeURIComponent(String(xtreamSeriesId))}`,
+          { signal: AbortSignal.timeout(15000) }
+        );
+        if (infoRes.ok) {
+          const info = await infoRes.json();
+          const infoData = info.info || {};
+          const audioTracks = Array.isArray(infoData.audio) ? infoData.audio : infoData.audio ? [infoData.audio] : [];
+          const subtitleTracks = Array.isArray(infoData.subtitle) ? infoData.subtitle : infoData.subtitle ? [infoData.subtitle] : [];
+          if (audioTracks.length || subtitleTracks.length) {
+            const updatedContent = {
+              ...item,
+              metadata: {
+                ...item.metadata,
+                audioTracks: audioTracks.length ? audioTracks : undefined,
+                subtitleTracks: subtitleTracks.length ? subtitleTracks : undefined,
+              },
+            };
+            await storage.content.save(updatedContent);
+            setContent(updatedContent);
+          }
+        }
+      }
+
+      if (contentType === 'movie' && xtreamId) {
+        await fetchMovieTracks();
+      } else if (contentType === 'episode' && xtreamSeriesId) {
+        await fetchSeriesTracks();
+      } else if (xtreamId) {
+        await fetchMovieTracks();
+      }
+
+      // Load progress
+      const progressData = await storage.progress.get(id);
+      if (progressData) {
+        setProgress(progressData);
+      }
+
+      // Load related content (same provider, same type)
+      const related = await storage.content.getAll({
+        providers: [item.providerId],
+        type: [contentType],
+        pageSize: 20
+      });
+      setRelatedContent(related.items.filter(c => c.id !== id));
+
+      // Save to watchlist/history
+      await storage.watchlist.add({
+        id: `watch_${Date.now()}`,
+        contentId: item.id,
+        providerId: item.providerId,
+        contentType: item.type,
+        addedAt: Date.now()
+      });
+
+    } catch (err) {
+      setError('Error cargando contenido');
+      console.error('Player load error:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleProgress = useCallback(async (currentTime: number, duration: number) => {
+    if (!content || currentTime < 10) return;
+    
+    const percentage = (currentTime / duration) * 100;
+    
+    // Save progress every 30 seconds
+    if (Math.floor(currentTime) % 30 === 0) {
+      try {
+        await storage.progress.save({
+          id: `prog_${content.id}`,
+          contentId: content.id,
+          providerId: content.providerId,
+          contentType: content.type,
+          streamUrl: content.streamUrl || '',
+          position: currentTime,
+          duration,
+          percentage,
+          startedAt: progress?.startedAt || Date.now(),
+          lastPlayedAt: Date.now(),
+          completed: percentage >= 95,
+          seasonNumber: (content as any).seasonNumber,
+          episodeNumber: (content as any).episodeNumber,
+          seriesId: (content as any).seriesId,
+          sessions: []
+        });
+      } catch (err) {
+        console.warn('Failed to save progress:', err);
+      }
+    }
+  }, [content, progress]);
+
+  const handleEnded = useCallback(async () => {
+    if (!content) return;
+    
+    // Mark as completed
+    await storage.progress.save({
+      id: `prog_${content.id}`,
+      contentId: content.id,
+      providerId: content.providerId,
+      contentType: content.type,
+      streamUrl: content.streamUrl || '',
+      position: 0,
+      duration: 0,
+      percentage: 100,
+      startedAt: Date.now(),
+      lastPlayedAt: Date.now(),
+      completed: true,
+      seasonNumber: (content as any).seasonNumber,
+      episodeNumber: (content as any).episodeNumber,
+      seriesId: (content as any).seriesId,
+      sessions: []
+    });
+
+    // Auto-play next episode for series
+    if (content.type === 'episode' || content.type === 'series') {
+      const nextEpisode = relatedContent.find(c => 
+        c.type === 'episode' && 
+        (c as any).seasonNumber === (content as any).seasonNumber &&
+        (c as any).episodeNumber === ((content as any).episodeNumber || 0) + 1
+      );
+      
+      if (nextEpisode) {
+        // Small delay then navigate
+        setTimeout(() => {
+          navigate(`/player/${nextEpisode.type}/${nextEpisode.id}`, { 
+            replace: true 
+          });
+        }, 5000);
+        return;
+      }
+    }
+  }, [content, relatedContent, navigate]);
+
+  const handleError = useCallback((err: Error) => {
+    setError(err.message);
+    console.error('Player error:', err);
+  }, []);
+
+  // Keyboard shortcuts for TV mode
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'i' || e.key === 'I') {
+        setShowInfo(!showInfo);
+      }
+      if (e.key === 'Escape' && showInfo) {
+        setShowInfo(false);
+      }
+    };
+    
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showInfo]);
+
+  if (loading) {
+    return (
+      <div style={styles.loadingContainer}>
+        <div style={styles.spinner} />
+        <p>Preparando reproductor...</p>
+      </div>
+    );
+  }
+
+  if (error || !content) {
+    return (
+      <div style={styles.errorContainer}>
+        <h2>No se pudo cargar el contenido</h2>
+        <p>{error || 'Contenido no encontrado'}</p>
+        <button style={styles.backButton} onClick={() => navigate(-1)}>
+          Volver
+        </button>
+      </div>
+    );
+  }
+
+  const resumePosition = resumeFrom || progress?.position || 0;
+  const shouldResume = resumePosition > 30 && resumePosition < (progress?.duration || 0) * 0.95;
+
+  return (
+    <div style={styles.container}>
+      {/* Player */}
+      <div style={styles.playerWrapper} className="player-page">
+        <Player
+          source={{
+            url: content.streamUrl || '',
+            type: content.streamUrl?.includes('.m3u8') ? 'hls' : 'mp4',
+            headers: content.metadata?.headers,
+            drm: content.metadata?.drm
+          }}
+          content={content}
+          config={{
+            autoPlay: true,
+            volume: 0.8,
+            doubleTapSeek: 10
+          }}
+          autoPlay
+          onProgress={handleProgress}
+          onEnded={handleEnded}
+          onError={handleError}
+          onBack={() => navigate(-1)}
+        />
+      </div>
+
+      {/* Resume prompt */}
+      {shouldResume && !isTVMode && (
+        <div style={styles.resumeOverlay}>
+          <div style={styles.resumeCard}>
+            <h3>¿Continuar viendo?</h3>
+            <p>Te quedaste en {formatTime(resumePosition)}</p>
+            <div style={styles.resumeButtons}>
+              <button style={styles.resumeButton} onClick={() => {}}>
+                Continuar ({formatTime(resumePosition)})
+              </button>
+              <button style={styles.restartButton} onClick={() => {}}>
+                Desde el inicio
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Info overlay */}
+      {showInfo && (
+        <div style={styles.infoOverlay} onClick={() => setShowInfo(false)}>
+          <div style={styles.infoCard} onClick={e => e.stopPropagation()}>
+            <button style={styles.closeInfo} onClick={() => setShowInfo(false)}>✕</button>
+            
+            {content.backdrop && (
+              <img src={content.backdrop} alt="" style={styles.infoBackdrop} />
+            )}
+            
+            <div style={styles.infoContent}>
+              <h2>{content.name}</h2>
+              <p style={styles.infoMeta}>
+                {content.type === 'live' ? 'Canal en vivo' : 
+                 content.type === 'movie' ? 'Película' : 
+                 content.type === 'episode' ? 'Episodio' : 'Serie'}
+                {content.year && ` · ${content.year}`}
+                {content.duration && ` · ${Math.floor(content.duration / 60)} min`}
+                {content.rating && ` · ${content.rating}/10`}
+              </p>
+              {content.description && <p>{content.description}</p>}
+              {content.genres?.length && (
+                <div style={styles.infoGenres}>
+                  {content.genres.map(g => (
+                    <span key={g} style={styles.genreTag}>{g}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Related content (for series/episodes) */}
+      {relatedContent.length > 0 && (
+        <div style={styles.relatedSection}>
+          <h3 style={styles.relatedTitle}>
+            {content.type === 'episode' ? 'Próximos episodios' : 'Más contenido'}
+          </h3>
+          <div style={styles.relatedCarousel}>
+            {relatedContent.slice(0, 10).map(item => (
+              <div key={item.id} style={styles.relatedCard}>
+                {item.poster && (
+                  <img src={item.poster} alt={item.name} style={styles.relatedPoster} loading="lazy" />
+                )}
+                <div style={styles.relatedInfo}>
+                  <h4 style={styles.relatedName}>{item.name}</h4>
+                  <p style={styles.relatedMeta}>
+                    {item.type === 'episode' && (item as any).seasonNumber && 
+                     `T${(item as any).seasonNumber} E${(item as any).episodeNumber}`}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const formatTime = (seconds: number): string => {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}` : `${m}:${s.toString().padStart(2, '0')}`;
+};
+
+const styles: Record<string, React.CSSProperties> = {
+  container: {
+    minHeight: '100vh',
+    background: '#000',
+    color: '#fff'
+  },
+  loadingContainer: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: '100vh',
+    gap: '1rem'
+  },
+  spinner: {
+    width: '48px',
+    height: '48px',
+    border: '4px solid #333',
+    borderTopColor: '#e50914',
+    borderRadius: '50%',
+    animation: 'spin 1s linear infinite'
+  },
+  errorContainer: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: '100vh',
+    gap: '1rem',
+    padding: '2rem',
+    textAlign: 'center'
+  },
+  backButton: {
+    padding: '0.75rem 1.5rem',
+    background: '#e50914',
+    color: '#fff',
+    border: 'none',
+    borderRadius: '4px',
+    fontWeight: '600',
+    cursor: 'pointer'
+  },
+  playerWrapper: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: '100%',
+    background: '#000'
+  },
+  resumeOverlay: {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(0,0,0,0.9)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 100,
+    padding: '1rem'
+  },
+  resumeCard: {
+    background: '#141414',
+    borderRadius: '12px',
+    padding: '2rem',
+    maxWidth: '400px',
+    width: '100%',
+    border: '1px solid #2a2a2a',
+    textAlign: 'center'
+  },
+  resumeButtons: {
+    display: 'flex',
+    gap: '1rem',
+    marginTop: '1.5rem',
+    justifyContent: 'center'
+  },
+  resumeButton: {
+    padding: '0.75rem 1.5rem',
+    background: '#e50914',
+    color: '#fff',
+    border: 'none',
+    borderRadius: '4px',
+    fontWeight: '600',
+    cursor: 'pointer'
+  },
+  restartButton: {
+    padding: '0.75rem 1.5rem',
+    background: 'transparent',
+    color: '#b3b3b3',
+    border: '1px solid #333',
+    borderRadius: '4px',
+    cursor: 'pointer'
+  },
+  infoOverlay: {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(0,0,0,0.9)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 100,
+    padding: '2rem',
+    overflow: 'auto'
+  },
+  infoCard: {
+    background: '#141414',
+    borderRadius: '12px',
+    overflow: 'hidden',
+    maxWidth: '600px',
+    width: '100%',
+    maxHeight: '90vh',
+    border: '1px solid #2a2a2a',
+    position: 'relative'
+  },
+  closeInfo: {
+    position: 'absolute',
+    top: '1rem',
+    right: '1rem',
+    background: 'rgba(0,0,0,0.5)',
+    border: 'none',
+    color: '#fff',
+    width: '40px',
+    height: '40px',
+    borderRadius: '50%',
+    fontSize: '1.25rem',
+    cursor: 'pointer',
+    zIndex: 10,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  infoBackdrop: {
+    width: '100%',
+    height: '300px',
+    objectFit: 'cover'
+  },
+  infoContent: {
+    padding: '1.5rem'
+  },
+  infoMeta: {
+    margin: '0.5rem 0 1rem',
+    color: '#b3b3b3',
+    fontSize: '0.95rem'
+  },
+  infoGenres: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '0.5rem',
+    marginTop: '1rem'
+  },
+  genreTag: {
+    padding: '0.25rem 0.75rem',
+    background: '#2a2a2a',
+    borderRadius: '4px',
+    fontSize: '0.85rem'
+  },
+  relatedSection: {
+    padding: '1.5rem',
+    maxWidth: '1400px',
+    margin: '0 auto'
+  },
+  relatedTitle: {
+    margin: '0 0 1rem',
+    fontSize: '1.25rem',
+    fontWeight: '600'
+  },
+  relatedCarousel: {
+    display: 'flex',
+    gap: '1rem',
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+    paddingBottom: '1rem'
+  },
+  relatedCard: {
+    flexShrink: 0,
+    width: '160px',
+    cursor: 'pointer'
+  },
+  relatedPoster: {
+    width: '100%',
+    aspectRatio: '2/3',
+    objectFit: 'cover',
+    borderRadius: '8px'
+  },
+  relatedInfo: {
+    padding: '0.5rem 0'
+  },
+  relatedName: {
+    margin: '0 0 0.25rem',
+    fontSize: '0.875rem',
+    fontWeight: '500',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis'
+  },
+  relatedMeta: {
+    margin: 0,
+    fontSize: '0.75rem',
+    color: '#b3b3b3'
+  }
+};
+
+// Add spin animation
+const styleSheet = document.createElement('style');
+styleSheet.textContent = `
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+`;
+document.head.appendChild(styleSheet);
+
+export default PlayerPage;

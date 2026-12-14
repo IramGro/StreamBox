@@ -1,0 +1,103 @@
+// STREAMBOX - Main Entry Point
+
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import App from './App';
+import { initPWA } from './pwa/init';
+import './styles/global.css';
+import './styles/components.css';
+
+// Error boundary for graceful error handling
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error: Error | null }
+> {
+  state = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('Application error:', error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          minHeight: '100vh',
+          padding: '2rem',
+          textAlign: 'center',
+          background: '#000',
+          color: '#fff'
+        }}>
+          <h1 style={{ marginBottom: '1rem' }}>Something went wrong</h1>
+          <p style={{ marginBottom: '2rem', color: '#b3b3b3' }}>
+            {this.state.error?.message || 'An unexpected error occurred'}
+          </p>
+          <button
+            onClick={() => window.location.reload()}
+            style={{
+              padding: '0.75rem 1.5rem',
+              background: '#e50914',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              fontSize: '1rem'
+            }}
+          >
+            Reload Application
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+async function bootstrap() {
+  try {
+    // Initialize storage first (loads providers from localStorage)
+    const { storage } = await import('./services/storage');
+    await storage.initialize();
+
+    // Initialize PWA
+    await initPWA();
+
+    // Render app
+    const root = ReactDOM.createRoot(
+      document.getElementById('root')!
+    );
+
+    root.render(
+      <React.StrictMode>
+        <BrowserRouter>
+          <ErrorBoundary>
+            <App />
+          </ErrorBoundary>
+        </BrowserRouter>
+      </React.StrictMode>
+    );
+  } catch (error) {
+    console.error('Failed to bootstrap application:', error);
+    document.body.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:2rem;text-align:center;background:#000;color:#fff;">
+        <h1>Failed to start STREAMBOX</h1>
+        <p>${error instanceof Error ? error.message : 'Unknown error'}</p>
+        <button onclick="window.location.reload()" style="margin-top:1rem;padding:0.75rem 1.5rem;background:#e50914;color:#fff;border:none;border-radius:4px;cursor:pointer;">
+          Retry
+        </button>
+      </div>
+    `;
+  }
+}
+
+bootstrap();

@@ -1,0 +1,8 @@
+{
+     "browserWindow": {
+        "fullscreen": true,
+        "webPreferences": {
+            "nodeIntegration": true
+        }
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "background_color": "#FFF",
+  "display": "standalone",
+  "name": "IPTV Smarters Pro",
+  "short_name": "IPTV Smarters Pro",
+  "version": "com.nst.iptvsmartersplayer",
+  "description": "IPTV Smarters Pro is a Live IPTV player for end-users that provides the facility to watch Live TV, VOD, Series.",
+  "author": "IPTV Smarters Pro",
+  "icons": [],
+  "start_url": "index.html"
+}
