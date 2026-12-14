@@ -371,7 +371,16 @@ class XtreamSyncService {
   }
 
   private async fetchJson<T>(endpoint: string): Promise<T> {
-    const url = `${this.getBaseUrl()}/${endpoint}&${this.getAuthParams()}`;
+    let url = `${this.getBaseUrl()}/${endpoint}&${this.getAuthParams()}`;
+
+    // Si estamos en HTTPS (Vercel), usar el proxy de Cloudflare para evitar Mixed Content
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+      const proxyBase = (import.meta as any).env?.VITE_XTREAM_PROXY_URL || '';
+      if (proxyBase) {
+        url = `${proxyBase}?url=${encodeURIComponent(url)}`;
+      }
+    }
+
     const response = await this.fetchWithRetry(url, 'application/json');
     return response.json();
   }
@@ -888,7 +897,16 @@ class XtreamSyncService {
   // ---------- EPG (protegido contra archivos gigantes y 429) ----------
 
   private async syncEPG(): Promise<{ programs: number; errors: string[] }> {
-    const epgUrl = `${this.getBaseUrl()}/xmltv.php?${this.getAuthParams()}`;
+    let epgUrl = `${this.getBaseUrl()}/xmltv.php?${this.getAuthParams()}`;
+
+    // Si estamos en HTTPS (Vercel), usar el proxy de Cloudflare para evitar Mixed Content
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+      const proxyBase = (import.meta as any).env?.VITE_XTREAM_PROXY_URL || '';
+      if (proxyBase) {
+        epgUrl = `${proxyBase}?url=${encodeURIComponent(epgUrl)}`;
+      }
+    }
+
     const maxAttempts = 3;
     let lastError = 'error desconocido';
 
