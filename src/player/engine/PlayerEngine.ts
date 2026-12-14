@@ -495,7 +495,15 @@ export class HlsJsEngine implements IPlayerEngine {
         }
       } else {
         // Fallback for MP4/DASH/MKV
-        this.video.src = url;
+        let sourceUrl = url;
+        // For MKV files on HTTPS (Vercel), use the Cloudflare proxy to avoid Mixed Content
+        if (url.includes('.mkv') && typeof window !== 'undefined' && window.location.protocol === 'https:') {
+          const proxyBase = (import.meta as any).env?.VITE_MKV_PROXY_URL || '';
+          if (proxyBase) {
+            sourceUrl = `${proxyBase}?url=${encodeURIComponent(url)}`;
+          }
+        }
+        this.video.src = sourceUrl;
         await this.video.load();
         // Apply API tracks for MP4
         if (this.apiAudioTracks.length || this.apiSubtitleTracks.length) {
@@ -506,7 +514,7 @@ export class HlsJsEngine implements IPlayerEngine {
         // locally via VLC. We read the MKV header via HTTP Range requests.
         if (url.includes('.mkv') && (!this.apiAudioTracks.length && !this.apiSubtitleTracks.length)) {
           try {
-            const mkvTracks = await this.fetchMkvTracks(url);
+            const mkvTracks = await this.fetchMkvTracks(sourceUrl);
             if (mkvTracks.audio.length || mkvTracks.subtitles.length) {
               this.apiAudioTracks = mkvTracks.audio;
               this.apiSubtitleTracks = mkvTracks.subtitles;
