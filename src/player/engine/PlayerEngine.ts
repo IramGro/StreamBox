@@ -496,8 +496,8 @@ export class HlsJsEngine implements IPlayerEngine {
       } else {
         // Fallback for MP4/DASH/MKV
         let sourceUrl = url;
-        // For MKV files on HTTPS (Vercel), use the Cloudflare proxy to avoid Mixed Content
-        if (url.includes('.mkv') && typeof window !== 'undefined' && window.location.protocol === 'https:') {
+        // For MP4/MKV files on HTTPS (Vercel), use the Cloudflare proxy to avoid Mixed Content
+        if ((url.includes('.mp4') || url.includes('.mkv')) && typeof window !== 'undefined' && window.location.protocol === 'https:') {
           const proxyBase = (import.meta as any).env?.VITE_MKV_PROXY_URL || '';
           if (proxyBase) {
             sourceUrl = `${proxyBase}?url=${encodeURIComponent(url)}`;
