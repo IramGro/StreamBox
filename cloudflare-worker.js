@@ -17,6 +17,8 @@
 //   VITE_MKV_PROXY_URL    = https://<worker>.workers.dev
 // ============================================================================
 
+import { connect } from 'cloudflare:sockets';
+
 const MAX_REDIRECTS = 5;
 const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -145,6 +147,167 @@ async function getMediaInfo(target) {
   return null;
 }
 
+// ---------- Raw TCP media proxy ----------
+// Cloudflare's HTTP fetch to some Xtream origins takes 30s+ for ranges at a
+// high offset (the origin appears to treat the worker's HTTP egress path
+// differently). A raw HTTP/1.1 request over a Workers TCP socket is served
+// immediately, so VOD media is proxied this way with fetch as fallback.
+
+function concatBytes(chunks, total) {
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+function findHeaderEnd(bytes) {
+  for (let i = 0; i + 3 < bytes.length; i++) {
+    if (bytes[i] === 13 && bytes[i + 1] === 10 && bytes[i + 2] === 13 && bytes[i + 3] === 10) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function parseHttpHead(text) {
+  const lines = text.split('\r\n');
+  const match = /^HTTP\/\d\.\d\s+(\d{3})\s*(.*)$/.exec(lines[0] || '');
+  const headers = {};
+  for (const line of lines.slice(1)) {
+    const idx = line.indexOf(':');
+    if (idx > 0) headers[line.slice(0, idx).trim().toLowerCase()] = line.slice(idx + 1).trim();
+  }
+  return {
+    status: match ? Number(match[1]) : 0,
+    statusText: match ? match[2] || '' : '',
+    headers,
+  };
+}
+
+async function tcpHttpRequest(target, reqHeaders, method = 'GET', redirects = 0) {
+  const url = new URL(target);
+  if (url.protocol !== 'http:') throw new Error('TCP proxy only supports http');
+  const port = url.port ? Number(url.port) : 80;
+  const socket = connect({ hostname: url.hostname, port, secureTransport: 'off' });
+
+  try {
+    await socket.opened;
+    const writer = socket.writable.getWriter();
+    const lines = [
+      `${method} ${url.pathname}${url.search} HTTP/1.1`,
+      `Host: ${url.host}`,
+      `User-Agent: ${reqHeaders['user-agent'] || DEFAULT_UA}`,
+      `Accept: ${reqHeaders.accept || '*/*'}`,
+      'Accept-Encoding: identity',
+      'Connection: close',
+    ];
+    if (reqHeaders.range) lines.push(`Range: ${reqHeaders.range}`);
+    await writer.write(new TextEncoder().encode(lines.join('\r\n') + '\r\n\r\n'));
+    writer.releaseLock();
+
+    const reader = socket.readable.getReader();
+    const chunks = [];
+    let total = 0;
+    while (total < 64 * 1024) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+      const joined = concatBytes(chunks, total);
+      const headerEnd = findHeaderEnd(joined);
+      if (headerEnd < 0) continue;
+
+      const parsed = parseHttpHead(new TextDecoder().decode(joined.slice(0, headerEnd)));
+      const preBody = joined.slice(headerEnd + 4);
+
+      if (parsed.status >= 300 && parsed.status < 400) {
+        const location = parsed.headers['location'];
+        try { await reader.cancel(); } catch { /* ignore */ }
+        try { socket.close(); } catch { /* ignore */ }
+        if (location && redirects < MAX_REDIRECTS) {
+          return tcpHttpRequest(new URL(location, url).toString(), reqHeaders, method, redirects + 1);
+        }
+        return { ...parsed, reader: null, preBody: new Uint8Array(0), socket: null };
+      }
+
+      return { ...parsed, reader, preBody, socket };
+    }
+
+    try { await reader.cancel(); } catch { /* ignore */ }
+    try { socket.close(); } catch { /* ignore */ }
+    throw new Error('No HTTP response headers');
+  } catch (err) {
+    try { socket.close(); } catch { /* ignore */ }
+    throw err;
+  }
+}
+
+function tcpMediaStream(tcp) {
+  const { reader, socket } = tcp;
+  let preBody = tcp.preBody && tcp.preBody.byteLength ? tcp.preBody : null;
+  const lengthHeader = tcp.headers['content-length'];
+  let remaining = lengthHeader ? Number(lengthHeader) : null;
+  if (!Number.isFinite(remaining)) remaining = null;
+  let closed = false;
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    try { reader && reader.cancel(); } catch { /* ignore */ }
+    try { socket && socket.close(); } catch { /* ignore */ }
+  };
+
+  return new ReadableStream({
+    start(controller) {
+      if (preBody) {
+        let chunk = preBody;
+        if (remaining !== null && chunk.byteLength > remaining) chunk = chunk.slice(0, remaining);
+        controller.enqueue(chunk);
+        if (remaining !== null) remaining -= chunk.byteLength;
+        preBody = null;
+      }
+      if (remaining === 0) {
+        controller.close();
+        close();
+      }
+    },
+    async pull(controller) {
+      if (remaining !== null && remaining <= 0) {
+        controller.close();
+        close();
+        return;
+      }
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          close();
+          return;
+        }
+        let chunk = value;
+        if (remaining !== null && chunk.byteLength > remaining) chunk = chunk.slice(0, remaining);
+        if (chunk.byteLength) controller.enqueue(chunk);
+        if (remaining !== null) remaining -= chunk.byteLength;
+        if (remaining === 0) {
+          controller.close();
+          close();
+        }
+      } catch (err) {
+        close();
+        controller.error(err);
+      }
+    },
+    cancel() {
+      close();
+    },
+  });
+}
+
+const VOD_MEDIA_RE = /\.(mp4|mkv|avi|mov|webm|m4v)(\?|$)/i;
+
 function isPlaylistResponse(response, requestUrl) {
   const contentType = (response.headers.get('content-type') || '').toLowerCase();
   if (contentType.includes('mpegurl')) return true;
@@ -237,6 +400,43 @@ export default {
     }
     if (!headers['user-agent']) headers['user-agent'] = DEFAULT_UA;
 
+    // VOD media goes through a raw TCP socket first. This avoids the slow
+    // Cloudflare HTTP path for high-offset ranges and lets the browser read
+    // the real MKV cues at the end of the file, so playback and seeking work.
+    if (
+      request.method === 'GET' &&
+      targetUrl.protocol === 'http:' &&
+      headers['range'] &&
+      VOD_MEDIA_RE.test(targetUrl.pathname)
+    ) {
+      try {
+        const tcp = await tcpHttpRequest(targetUrl.toString(), headers);
+        if (tcp && tcp.reader && (tcp.status === 200 || tcp.status === 206)) {
+          const contentType = tcp.headers['content-type'] || 'application/octet-stream';
+          const chunked = /chunked/i.test(tcp.headers['transfer-encoding'] || '');
+          if (!chunked && !/mpegurl/i.test(contentType)) {
+            const responseHeaders = corsHeaders({
+              'Content-Type': contentType,
+              'Accept-Ranges': tcp.headers['accept-ranges'] || 'bytes',
+              'Cache-Control': tcp.headers['cache-control'] || 'no-store',
+            });
+            if (tcp.headers['content-range']) responseHeaders['Content-Range'] = tcp.headers['content-range'];
+            if (tcp.headers['content-length']) responseHeaders['Content-Length'] = tcp.headers['content-length'];
+            if (tcp.headers['last-modified']) responseHeaders['Last-Modified'] = tcp.headers['last-modified'];
+            if (tcp.headers['etag']) responseHeaders['ETag'] = tcp.headers['etag'];
+            return new Response(tcpMediaStream(tcp), {
+              status: tcp.status,
+              statusText: tcp.statusText,
+              headers: responseHeaders,
+            });
+          }
+        }
+        try { if (tcp && tcp.socket) tcp.socket.close(); } catch { /* ignore */ }
+      } catch (err) {
+        console.warn('TCP media proxy failed, using fetch:', (err && err.message) || err);
+      }
+    }
+
     // Some Xtream origins serve ranges by reading the file from byte 0 up to
     // the requested offset. A browser opening an MP4 asks for `bytes=0-` and
     // then probes the tail for the `moov` atom; that tail can take 30s+.
@@ -261,12 +461,14 @@ export default {
       const TAIL_WINDOW = 64 * 1024;
       if (start > 64 * 1024 * 1024) {
         const info = await getMediaInfo(targetUrl.toString());
+        const isMkv =
+          /matroska/i.test(info?.contentType || '') || /\.mkv(\?|$)/i.test(targetUrl.toString());
         if (
           info &&
           Number.isFinite(info.total) &&
           start >= info.total - TAIL_WINDOW &&
           start < info.total &&
-          (await isFaststartMp4(targetUrl.toString(), info.contentType))
+          (isMkv || (await isFaststartMp4(targetUrl.toString(), info.contentType)))
         ) {
           const requestedEnd = tailRange[2] ? Number(tailRange[2]) : info.total - 1;
           const end = Math.min(requestedEnd, info.total - 1);
