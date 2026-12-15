@@ -25,6 +25,12 @@ interface EpisodeProgress {
   seriesId?: string;
 }
 
+function isIOSDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
 export function PlayerPage() {
   const { type, id } = useParams<{ type: string; id: string }>();
   const navigate = useNavigate();
@@ -37,6 +43,7 @@ export function PlayerPage() {
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [progress, setProgress] = useState<EpisodeProgress | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   // Get continue position from URL or progress
   const resumeFrom = location.state?.resumeFrom as number | undefined;
@@ -271,11 +278,37 @@ export function PlayerPage() {
     );
   }
 
+  const mkvOnIOS = Boolean(error && content?.streamUrl && /\.mkv(\?|$)/i.test(content.streamUrl) && isIOSDevice());
+
   if (error || !content) {
     return (
       <div style={styles.errorContainer}>
-        <h2>No se pudo cargar el contenido</h2>
-        <p>{error || 'Contenido no encontrado'}</p>
+        {mkvOnIOS ? (
+          <>
+            <h2>Formato MKV no compatible con iPhone/iPad</h2>
+            <p>Safari no puede reproducir archivos MKV. El audio y los subtítulos sí funcionan en otros dispositivos.</p>
+            <p>Puedes ver este capítulo en VLC copiando el enlace:</p>
+            <button
+              style={styles.backButton}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(content?.streamUrl || '');
+                  setLinkCopied(true);
+                } catch {
+                  window.prompt('Copia este enlace para VLC:', content?.streamUrl || '');
+                }
+              }}
+            >
+              {linkCopied ? 'Enlace copiado' : 'Copiar enlace'}
+            </button>
+            <p style={styles.iosHint}>En VLC: Red local → Abrir flujo de red → pega el enlace.</p>
+          </>
+        ) : (
+          <>
+            <h2>No se pudo cargar el contenido</h2>
+            <p>{error || 'Contenido no encontrado'}</p>
+          </>
+        )}
         <button style={styles.backButton} onClick={() => navigate(-1)}>
           Volver
         </button>
@@ -437,6 +470,11 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: '4px',
     fontWeight: '600',
     cursor: 'pointer'
+  },
+  iosHint: {
+    fontSize: '0.85rem',
+    color: '#aaa',
+    maxWidth: '320px'
   },
   playerWrapper: {
     position: 'relative',
