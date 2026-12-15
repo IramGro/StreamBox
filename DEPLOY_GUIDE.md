@@ -60,16 +60,19 @@ Esto permite leer las pistas de audio y subtítulos de archivos MKV desde iPhone
 
 ---
 
-## PASO 4: Configurar la variable de entorno en Vercel
+## PASO 4: Configurar las variables de entorno en Vercel
 
 1. Ve a tu proyecto en [vercel.com](https://vercel.com/dashboard).
 2. Ve a **Settings** → **Environment Variables**.
-3. Agrega una variable:
+3. Agrega estas dos variables (mismo valor):
    - **Name:** `VITE_MKV_PROXY_URL`
+   - **Name:** `VITE_XTREAM_PROXY_URL`
    - **Value:** `https://streambox-proxy.tu-subdominio.workers.dev` (la URL del Worker de Cloudflare)
    - **Environment:** Selecciona **Production**, **Preview** y **Development**.
 4. Haz clic en **Save**.
-5. Ve a **Deployments** y haz un **Redeploy** del último despliegue para que tome la variable.
+5. Ve a **Deployments** y haz un **Redeploy** del último despliegue para que tome las variables.
+
+> **Importante:** si actualizas `cloudflare-worker.js` en el repositorio, también debes volver a pegar el código en el dashboard de Cloudflare y pulsar **Save and Deploy**. El Worker no se actualiza solo con `git push`.
 
 ---
 
@@ -109,12 +112,12 @@ Ahora tienes el icono de STREAMBOX en tu pantalla de inicio como si fuera una ap
 
 ## ¿Qué funcionará en iPhone/iPad?
 
-| Formato | Audio/Subtítulos | Notas |
-|---------|------------------|-------|
-| **MP4** (la mayoría de películas) | ✅ Sí | Vía API de Xtream (`get_vod_info`) |
-| **MKV** (algunos episodios/series) | ✅ Sí | Vía proxy de Cloudflare Worker (lee encabezado MKV) |
-| **HLS / .m3u8** (TV en vivo) | ✅ Sí | Nativo de Safari |
-| **AVI** | ❌ No | No se reproduce en Safari |
+| Formato | Reproducción en iPhone/iPad | Audio/Subtítulos | Notas |
+|---------|----------------------------|------------------|-------|
+| **MP4** (la mayoría de películas) | ✅ Sí | ✅ Sí | Vía API de Xtream (`get_vod_info`) |
+| **HLS / .m3u8** (TV en vivo) | ✅ Sí | ✅ Sí | Safari + Worker que reescribe el playlist |
+| **MKV** (algunos episodios/series) | ❌ No | ✅ Sí en PC/Android/TV | Safari no reproduce MKV; la app muestra un aviso y permite copiar el enlace para abrirlo en VLC |
+| **AVI** | ❌ No | ❌ No | No se reproduce en Safari |
 
 ---
 
@@ -122,8 +125,9 @@ Ahora tienes el icono de STREAMBOX en tu pantalla de inicio como si fuera una ap
 
 **No se ven las pistas de audio/subtítulos en MKV:**
 - Verifica que `VITE_MKV_PROXY_URL` esté configurada en Vercel.
+- Confirma que el Worker tiene el código actualizado (soporte de redirecciones y HLS).
 - Haz un redeploy en Vercel después de agregar la variable.
-- Prueba que el Worker funciona: entra a `https://TU-WORKER.workers.dev/health` y debe decir "OK".
+- Prueba que el Worker funciona: entra a `https://TU-WORKER.workers.dev/health` y debe responder `{"ok":true,...}`.
 
 **La app no carga en iPhone:**
 - Asegúrate de usar HTTPS (Vercel lo da automático).
