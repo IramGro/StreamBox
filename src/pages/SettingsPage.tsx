@@ -1,18 +1,19 @@
-// STREAMBOX - Settings Page
+// STREAMBOX - Settings Page (Premium)
 
 import React, { useState, useEffect } from 'react';
 import { storage } from '../services/storage';
 import { useTVMode } from '../hooks/useTVMode';
 import { AppSettings, UISettings, PlayerSettings, ProviderSettings, PrivacySettings } from '../models';
-import { 
-  SettingsIcon, MovieIcon, ProvidersIcon, 
-  LockIcon, InfoIcon, DownloadIcon, UploadIcon, 
-  RefreshIcon, MonitorIcon, SmartphoneIcon, 
+import {
+  SettingsIcon, MovieIcon, ProvidersIcon,
+  LockIcon, InfoIcon, DownloadIcon, UploadIcon,
+  RefreshIcon, MonitorIcon, SmartphoneIcon,
   TvIcon, GamepadIcon, SaveIcon, TrashIcon,
   GithubIcon, BugIcon, MonitorIcon as DesktopIcon,
   SmartphoneIcon as MobileIcon, TvIcon as SmartTvIcon,
   GamepadIcon as ControllerIcon
 } from '../components/ui/Icons';
+import '../styles/catalog.css';
 
 const DEFAULT_SETTINGS: AppSettings = {
   ui: {
@@ -128,7 +129,7 @@ export function SettingsPage() {
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    
+
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
@@ -159,64 +160,98 @@ export function SettingsPage() {
     { id: 'about', label: 'Acerca de', icon: <InfoIcon size={20} /> }
   ];
 
+  if (isTVMode) {
+    return <SettingsTVMode {...{ settings, activeTab, setActiveTab, tabs, updating: saving }} />;
+  }
+
   return (
-    <div style={styles.container}>
-      <header style={styles.header}>
-        <h1 style={styles.title}>Ajustes</h1>
+    <div className="settings-page">
+      <header className="settings-header">
+        <h1 className="settings-title">Ajustes</h1>
       </header>
 
-      {saved && <div style={styles.savedToast}>✅ Ajustes guardados</div>}
-
-      <div style={styles.layout}>
-        {/* Sidebar tabs */}
-        <nav style={styles.tabBar} role="tablist" aria-label="Categorías de ajustes">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              style={{
-                ...styles.tabButton,
-                ...(activeTab === tab.id ? styles.tabButtonActive : {})
-              }}
-              onClick={() => setActiveTab(tab.id as any)}
-            >
-              <span style={styles.tabIcon}>{tab.icon}</span>
-              <span>{tab.label}</span>
-            </button>
-          ))}
-        </nav>
-
-        {/* Content panels */}
-        <div style={styles.panelContainer} role="tabpanel">
-          {activeTab === 'ui' && <UISettingsPanel settings={settings.ui} onChange={v => updateSetting('ui', v)} />}
-          {activeTab === 'player' && <PlayerSettingsPanel settings={settings.player} onChange={v => updateSetting('player', v)} />}
-          {activeTab === 'providers' && <ProviderSettingsPanel settings={settings.providers} onChange={v => updateSetting('providers', v)} />}
-          {activeTab === 'privacy' && <PrivacySettingsPanel settings={settings.privacy} onChange={v => updateSetting('privacy', v)} />}
-          {activeTab === 'about' && <AboutPanel />}
+      {saved && (
+        <div className="settings-toast settings-toast--saved">
+          ✅ Ajustes guardados
         </div>
-      </div>
+      )}
+
+      {isTVMode ? (
+        <SettingsTVMode {...{ settings, activeTab, setActiveTab, tabs, saving, toggleTVMode }} />
+      ) : (
+        <>
+          {/* Sidebar tabs */}
+          <nav className="settings-tab-bar" role="tablist" aria-label="Categorías de ajustes">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`settings-tab-btn${activeTab === tab.id ? ' is-active' : ''}`}
+                onClick={() => setActiveTab(tab.id as any)}
+              >
+                <span className="settings-tab-icon">{tab.icon}</span>
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Content panels */}
+          <div className="settings-panel-container" role="tabpanel">
+            {activeTab === 'ui' && <UISettingsPanel settings={settings.ui} onChange={v => updateSetting('ui', v)} />}
+            {activeTab === 'player' && <PlayerSettingsPanel settings={settings.player} onChange={v => updateSetting('player', v)} />}
+            {activeTab === 'providers' && <ProviderSettingsPanel settings={settings.providers} onChange={v => updateSetting('providers', v)} />}
+            {activeTab === 'privacy' && <PrivacySettingsPanel settings={settings.privacy} onChange={v => updateSetting('privacy', v)} />}
+            {activeTab === 'about' && <AboutPanel />}
+          </div>
+        </>
+      )}
 
       {/* Action buttons */}
-      <div style={styles.actions}>
-        <button style={styles.secondaryButton} onClick={handleExport}>
+      <div className="settings-actions">
+        <button type="button" className="btn-ghost" onClick={handleExport}>
           <UploadIcon size={16} /> Exportar
         </button>
         <input
           type="file"
           accept=".json"
-          style={styles.fileInput}
+          className="settings-file-input"
           onChange={handleImport}
           id="import-settings"
         />
-        <label htmlFor="import-settings" style={styles.secondaryButton}>
+        <label htmlFor="import-settings" className="btn-ghost">
           <DownloadIcon size={16} /> Importar
         </label>
-        <button style={styles.dangerButton} onClick={handleReset}>
+        <button type="button" className="btn-ghost settings-btn--danger" onClick={handleReset}>
           <RefreshIcon size={16} /> Restablecer
         </button>
-        <button style={{ ...styles.primaryButton, ...(saving ? styles.buttonDisabled : {}) }} onClick={handleSave} disabled={saving}>
+        <button type="button" className="btn-primary" onClick={handleSave} disabled={saving}>
           {saving ? 'Guardando...' : <><SaveIcon size={16} /> Guardar cambios</>}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SettingsTVMode({ settings, activeTab, setActiveTab, tabs, saving, toggleTVMode }: any) {
+  return (
+    <div className="settings-page settings-tv-mode">
+      <header className="settings-header">
+        <h1 className="settings-title">Ajustes</h1>
+      </header>
+
+      {tabs.map((tab: any) => (
+        <section key={tab.id} className="settings-section">
+          <h2 className="settings-section-title">{tab.label}</h2>
+          <p className="settings-section-sub">
+            Selecciona esta categoría para ver sus opciones (modo TV).
+          </p>
+        </section>
+      ))}
+
+      <div className="settings-actions settings-tv-actions">
+        <button type="button" className="btn-ghost" onClick={toggleTVMode}>
+          Volver al modo normal
         </button>
       </div>
     </div>
@@ -225,32 +260,32 @@ export function SettingsPage() {
 
 function UISettingsPanel({ settings, onChange }: { settings: UISettings; onChange: (v: Partial<UISettings>) => void }) {
   return (
-    <div style={styles.panel}>
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Apariencia</h2>
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Tema</label>
-          <select style={styles.select} value={settings.theme} onChange={e => onChange({ theme: e.target.value as any })}>
+    <div className="settings-panel">
+      <section className="settings-section">
+        <h2 className="settings-section-title">Apariencia</h2>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Tema</label>
+          <select className="settings-select" value={settings.theme} onChange={e => onChange({ theme: e.target.value as any })}>
             <option value="dark">Oscuro</option>
             <option value="light">Claro</option>
             <option value="system">Sistema</option>
           </select>
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Color de acento</label>
-          <input 
-            type="color" 
-            style={styles.colorInput} 
-            value={settings.accentColor} 
-            onChange={e => onChange({ accentColor: e.target.value })} 
+        <div className="settings-field-group">
+          <label className="settings-label">Color de acento</label>
+          <input
+            type="color"
+            className="settings-color-input"
+            value={settings.accentColor}
+            onChange={e => onChange({ accentColor: e.target.value })}
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Tamaño de fuente</label>
-          <select style={styles.select} value={settings.fontSize} onChange={e => onChange({ fontSize: e.target.value as any })}>
+        <div className="settings-field-group">
+          <label className="settings-label">Tamaño de fuente</label>
+          <select className="settings-select" value={settings.fontSize} onChange={e => onChange({ fontSize: e.target.value as any })}>
             <option value="small">Pequeño</option>
             <option value="medium">Mediano</option>
             <option value="large">Grande</option>
@@ -258,31 +293,28 @@ function UISettingsPanel({ settings, onChange }: { settings: UISettings; onChang
         </div>
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Modo TV</h2>
-        
-        <ToggleRow
+      <section className="settings-section">
+        <h2 className="settings-section-title">Modo TV</h2>
+
+        <SettingsToggleRow
           label="Modo TV"
           description="Optimizado para control remoto y pantalla grande"
           checked={settings.tvMode}
           onChange={checked => onChange({ tvMode: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Modo compacto"
           description="Reduce espaciado para más contenido en pantalla"
           checked={settings.compactMode}
           onChange={checked => onChange({ compactMode: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Reducir movimiento"
           description="Desactiva animaciones para accesibilidad"
           checked={settings.reduceMotion}
           onChange={checked => onChange({ reduceMotion: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Alto contraste"
           description="Mejora legibilidad para baja visión"
           checked={settings.highContrast}
@@ -290,12 +322,12 @@ function UISettingsPanel({ settings, onChange }: { settings: UISettings; onChang
         />
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Región e idioma</h2>
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Idioma</label>
-          <select style={styles.select} value={settings.language} onChange={e => onChange({ language: e.target.value })}>
+      <section className="settings-section">
+        <h2 className="settings-section-title">Región e idioma</h2>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Idioma</label>
+          <select className="settings-select" value={settings.language} onChange={e => onChange({ language: e.target.value })}>
             <option value="es">Español</option>
             <option value="en">English</option>
             <option value="pt">Português</option>
@@ -305,9 +337,9 @@ function UISettingsPanel({ settings, onChange }: { settings: UISettings; onChang
           </select>
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Región</label>
-          <select style={styles.select} value={settings.region} onChange={e => onChange({ region: e.target.value })}>
+        <div className="settings-field-group">
+          <label className="settings-label">Región</label>
+          <select className="settings-select" value={settings.region} onChange={e => onChange({ region: e.target.value })}>
             <option value="ES">España</option>
             <option value="MX">México</option>
             <option value="AR">Argentina</option>
@@ -320,10 +352,10 @@ function UISettingsPanel({ settings, onChange }: { settings: UISettings; onChang
         </div>
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Contenido</h2>
-        
-        <ToggleRow
+      <section className="settings-section">
+        <h2 className="settings-section-title">Contenido</h2>
+
+        <SettingsToggleRow
           label="Mostrar contenido para adultos"
           description="Requiere PIN para acceder a categorías adultas"
           checked={settings.showAdultContent}
@@ -336,32 +368,29 @@ function UISettingsPanel({ settings, onChange }: { settings: UISettings; onChang
 
 function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings; onChange: (v: Partial<PlayerSettings>) => void }) {
   return (
-    <div style={styles.panel}>
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Reproducción automática</h2>
-        
-        <ToggleRow
+    <div className="settings-panel">
+      <section className="settings-section">
+        <h2 className="settings-section-title">Reproducción automática</h2>
+
+        <SettingsToggleRow
           label="Reproducción automática"
           description="Inicia reproducción al abrir contenido"
           checked={settings.autoPlay}
           onChange={checked => onChange({ autoPlay: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Siguiente episodio automático"
           description="Reproduce el siguiente episodio al finalizar"
           checked={settings.autoPlayNext}
           onChange={checked => onChange({ autoPlayNext: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Saltar intro"
           description="Detecta y salta intro de series (experimental)"
           checked={settings.skipIntro}
           onChange={checked => onChange({ skipIntro: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Saltar créditos"
           description="Detecta y salta créditos finales (experimental)"
           checked={settings.skipCredits}
@@ -369,11 +398,11 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
         />
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Controles</h2>
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Volumen por defecto: {Math.round(settings.defaultVolume * 100)}%</label>
+      <section className="settings-section">
+        <h2 className="settings-section-title">Controles</h2>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Volumen por defecto: {Math.round(settings.defaultVolume * 100)}%</label>
           <input
             type="range"
             min="0"
@@ -381,13 +410,13 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
             step="0.05"
             value={settings.defaultVolume}
             onChange={e => onChange({ defaultVolume: parseFloat(e.target.value) })}
-            style={styles.slider}
+            className="settings-slider"
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Velocidad por defecto: {settings.defaultPlaybackRate}x</label>
-          <select style={styles.select} value={settings.defaultPlaybackRate} onChange={e => onChange({ defaultPlaybackRate: parseFloat(e.target.value) })}>
+        <div className="settings-field-group">
+          <label className="settings-label">Velocidad por defecto: {settings.defaultPlaybackRate}x</label>
+          <select className="settings-select" value={settings.defaultPlaybackRate} onChange={e => onChange({ defaultPlaybackRate: parseFloat(e.target.value) })}>
             <option value={0.5}>0.5x</option>
             <option value={0.75}>0.75x</option>
             <option value={1}>1x (Normal)</option>
@@ -397,9 +426,9 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
           </select>
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Calidad preferida</label>
-          <select style={styles.select} value={settings.preferredQuality} onChange={e => onChange({ preferredQuality: e.target.value })}>
+        <div className="settings-field-group">
+          <label className="settings-label">Calidad preferida</label>
+          <select className="settings-select" value={settings.preferredQuality} onChange={e => onChange({ preferredQuality: e.target.value })}>
             <option value="auto">Automática</option>
             <option value="1080">1080p</option>
             <option value="720">720p</option>
@@ -407,8 +436,8 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
           </select>
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Tiempo de ocultar controles (ms)</label>
+        <div className="settings-field-group">
+          <label className="settings-label">Tiempo de ocultar controles (ms)</label>
           <input
             type="number"
             min="1000"
@@ -416,26 +445,26 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
             step="500"
             value={settings.controlsTimeout}
             onChange={e => onChange({ controlsTimeout: parseInt(e.target.value) })}
-            style={styles.numberInput}
+            className="settings-number-input"
           />
         </div>
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Idiomas preferidos</h2>
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Audio</label>
-          <select style={styles.select} value={settings.preferredAudioLanguage} onChange={e => onChange({ preferredAudioLanguage: e.target.value })}>
+      <section className="settings-section">
+        <h2 className="settings-section-title">Idiomas preferidos</h2>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Audio</label>
+          <select className="settings-select" value={settings.preferredAudioLanguage} onChange={e => onChange({ preferredAudioLanguage: e.target.value })}>
             <option value="es">Español</option>
             <option value="en">English</option>
             <option value="auto">Original</option>
           </select>
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Subtítulos</label>
-          <select style={styles.select} value={settings.preferredSubtitleLanguage} onChange={e => onChange({ preferredSubtitleLanguage: e.target.value })}>
+        <div className="settings-field-group">
+          <label className="settings-label">Subtítulos</label>
+          <select className="settings-select" value={settings.preferredSubtitleLanguage} onChange={e => onChange({ preferredSubtitleLanguage: e.target.value })}>
             <option value="es">Español</option>
             <option value="en">English</option>
             <option value="off">Desactivados</option>
@@ -443,17 +472,17 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
         </div>
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Configuración de subtítulos</h2>
-        
-        <ToggleRow
+      <section className="settings-section">
+        <h2 className="settings-section-title">Configuración de subtítulos</h2>
+
+        <SettingsToggleRow
           label="Subtítulos activados por defecto"
           checked={settings.subtitleSettings.enabled}
           onChange={checked => onChange({ subtitleSettings: { ...settings.subtitleSettings, enabled: checked } })}
         />
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Tamaño: {settings.subtitleSettings.fontSize}px</label>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Tamaño: {settings.subtitleSettings.fontSize}px</label>
           <input
             type="range"
             min="12"
@@ -461,32 +490,32 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
             step="1"
             value={settings.subtitleSettings.fontSize}
             onChange={e => onChange({ subtitleSettings: { ...settings.subtitleSettings, fontSize: parseInt(e.target.value) } })}
-            style={styles.slider}
+            className="settings-slider"
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Color</label>
+        <div className="settings-field-group">
+          <label className="settings-label">Color</label>
           <input
             type="color"
-            style={styles.colorInput}
+            className="settings-color-input"
             value={settings.subtitleSettings.color}
             onChange={e => onChange({ subtitleSettings: { ...settings.subtitleSettings, color: e.target.value } })}
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Fondo</label>
+        <div className="settings-field-group">
+          <label className="settings-label">Fondo</label>
           <input
             type="color"
-            style={styles.colorInput}
+            className="settings-color-input"
             value={settings.subtitleSettings.backgroundColor}
             onChange={e => onChange({ subtitleSettings: { ...settings.subtitleSettings, backgroundColor: e.target.value } })}
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Opacidad fondo: {Math.round(settings.subtitleSettings.backgroundOpacity * 100)}%</label>
+        <div className="settings-field-group">
+          <label className="settings-label">Opacidad fondo: {Math.round(settings.subtitleSettings.backgroundOpacity * 100)}%</label>
           <input
             type="range"
             min="0"
@@ -494,13 +523,13 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
             step="0.1"
             value={settings.subtitleSettings.backgroundOpacity}
             onChange={e => onChange({ subtitleSettings: { ...settings.subtitleSettings, backgroundOpacity: parseFloat(e.target.value) } })}
-            style={styles.slider}
+            className="settings-slider"
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Estilo de borde</label>
-          <select style={styles.select} value={settings.subtitleSettings.edgeStyle} onChange={e => onChange({ subtitleSettings: { ...settings.subtitleSettings, edgeStyle: e.target.value as any } })}>
+        <div className="settings-field-group">
+          <label className="settings-label">Estilo de borde</label>
+          <select className="settings-select" value={settings.subtitleSettings.edgeStyle} onChange={e => onChange({ subtitleSettings: { ...settings.subtitleSettings, edgeStyle: e.target.value as any } })}>
             <option value="none">Ninguno</option>
             <option value="raised">Relieve</option>
             <option value="depressed">Hundido</option>
@@ -510,11 +539,11 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
         </div>
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Gestos y atajos</h2>
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Doble toque para saltar: {settings.doubleTapSeek}s</label>
+      <section className="settings-section">
+        <h2 className="settings-section-title">Gestos y atajos</h2>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Doble toque para saltar: {settings.doubleTapSeek}s</label>
           <input
             type="number"
             min="5"
@@ -522,18 +551,17 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
             step="5"
             value={settings.doubleTapSeek}
             onChange={e => onChange({ doubleTapSeek: parseInt(e.target.value) })}
-            style={styles.numberInput}
+            className="settings-number-input"
           />
         </div>
 
-        <ToggleRow
+        <SettingsToggleRow
           label="Deslizar para buscar (swipe seek)"
           description="Desliza horizontalmente en el video para adelantar/retroceder"
           checked={settings.swipeSeek}
           onChange={checked => onChange({ swipeSeek: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Mostrar indicador de buffer"
           checked={settings.showBuffering}
           onChange={checked => onChange({ showBuffering: checked })}
@@ -545,19 +573,19 @@ function PlayerSettingsPanel({ settings, onChange }: { settings: PlayerSettings;
 
 function ProviderSettingsPanel({ settings, onChange }: { settings: ProviderSettings; onChange: (v: Partial<ProviderSettings>) => void }) {
   return (
-    <div style={styles.panel}>
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Sincronización</h2>
-        
-        <ToggleRow
+    <div className="settings-panel">
+      <section className="settings-section">
+        <h2 className="settings-section-title">Sincronización</h2>
+
+        <SettingsToggleRow
           label="Actualización automática"
           description="Sincroniza proveedores periódicamente en segundo plano"
           checked={settings.autoUpdate}
           onChange={checked => onChange({ autoUpdate: checked })}
         />
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Intervalo de actualización: {settings.updateInterval}h</label>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Intervalo de actualización: {settings.updateInterval}h</label>
           <input
             type="range"
             min="1"
@@ -565,16 +593,16 @@ function ProviderSettingsPanel({ settings, onChange }: { settings: ProviderSetti
             step="1"
             value={settings.updateInterval}
             onChange={e => onChange({ updateInterval: parseInt(e.target.value) })}
-            style={styles.slider}
+            className="settings-slider"
           />
         </div>
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Conexiones</h2>
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Conexiones simultáneas: {settings.concurrentConnections}</label>
+      <section className="settings-section">
+        <h2 className="settings-section-title">Conexiones</h2>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Conexiones simultáneas: {settings.concurrentConnections}</label>
           <input
             type="range"
             min="1"
@@ -582,12 +610,12 @@ function ProviderSettingsPanel({ settings, onChange }: { settings: ProviderSetti
             step="1"
             value={settings.concurrentConnections}
             onChange={e => onChange({ concurrentConnections: parseInt(e.target.value) })}
-            style={styles.slider}
+            className="settings-slider"
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Tiempo de espera (s): {settings.timeout}</label>
+        <div className="settings-field-group">
+          <label className="settings-label">Tiempo de espera (s): {settings.timeout}</label>
           <input
             type="range"
             min="5"
@@ -595,12 +623,12 @@ function ProviderSettingsPanel({ settings, onChange }: { settings: ProviderSetti
             step="5"
             value={settings.timeout}
             onChange={e => onChange({ timeout: parseInt(e.target.value) })}
-            style={styles.slider}
+            className="settings-slider"
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Reintentos: {settings.retryAttempts}</label>
+        <div className="settings-field-group">
+          <label className="settings-label">Reintentos: {settings.retryAttempts}</label>
           <input
             type="range"
             min="0"
@@ -608,15 +636,15 @@ function ProviderSettingsPanel({ settings, onChange }: { settings: ProviderSetti
             step="1"
             value={settings.retryAttempts}
             onChange={e => onChange({ retryAttempts: parseInt(e.target.value) })}
-            style={styles.slider}
+            className="settings-slider"
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>User Agent</label>
+        <div className="settings-field-group">
+          <label className="settings-label">User Agent</label>
           <input
             type="text"
-            style={styles.input}
+            className="settings-input"
             value={settings.userAgent}
             onChange={e => onChange({ userAgent: e.target.value })}
           />
@@ -628,25 +656,23 @@ function ProviderSettingsPanel({ settings, onChange }: { settings: ProviderSetti
 
 function PrivacySettingsPanel({ settings, onChange }: { settings: PrivacySettings; onChange: (v: Partial<PrivacySettings>) => void }) {
   return (
-    <div style={styles.panel}>
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Datos y análisis</h2>
-        
-        <ToggleRow
+    <div className="settings-panel">
+      <section className="settings-section">
+        <h2 className="settings-section-title">Datos y análisis</h2>
+
+        <SettingsToggleRow
           label="Análisis de uso anónimos"
           description="Ayuda a mejorar la aplicación enviando estadísticas anónimas"
           checked={settings.analytics}
           onChange={checked => onChange({ analytics: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Reportes de fallos"
           description="Envía información de errores para depuración"
           checked={settings.crashReporting}
           onChange={checked => onChange({ crashReporting: checked })}
         />
-        
-        <ToggleRow
+        <SettingsToggleRow
           label="Permitir metadatos externos"
           description="Obtiene portadas, sinopsis, ratings de TMDB/IMDb"
           checked={settings.allowExternalMetadata}
@@ -654,11 +680,11 @@ function PrivacySettingsPanel({ settings, onChange }: { settings: PrivacySetting
         />
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Retención de datos</h2>
-        
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Historial de búsqueda (días): {settings.historyRetentionDays}</label>
+      <section className="settings-section">
+        <h2 className="settings-section-title">Retención de datos</h2>
+
+        <div className="settings-field-group">
+          <label className="settings-label">Historial de búsqueda (días): {settings.historyRetentionDays}</label>
           <input
             type="number"
             min="1"
@@ -666,12 +692,12 @@ function PrivacySettingsPanel({ settings, onChange }: { settings: PrivacySetting
             step="1"
             value={settings.historyRetentionDays}
             onChange={e => onChange({ historyRetentionDays: parseInt(e.target.value) })}
-            style={styles.numberInput}
+            className="settings-number-input"
           />
         </div>
 
-        <div style={styles.fieldGroup}>
-          <label style={styles.label}>Progreso de reproducción (días): {settings.progressRetentionDays}</label>
+        <div className="settings-field-group">
+          <label className="settings-label">Progreso de reproducción (días): {settings.progressRetentionDays}</label>
           <input
             type="number"
             min="1"
@@ -679,18 +705,22 @@ function PrivacySettingsPanel({ settings, onChange }: { settings: PrivacySetting
             step="1"
             value={settings.progressRetentionDays}
             onChange={e => onChange({ progressRetentionDays: parseInt(e.target.value) })}
-            style={styles.numberInput}
+            className="settings-number-input"
           />
         </div>
       </section>
 
-      <section style={styles.section}>
-        <h2 style={styles.sectionTitle}>Datos locales</h2>
-        <p style={styles.description}>
+      <section className="settings-section">
+        <h2 className="settings-section-title">Datos locales</h2>
+        <p className="settings-description">
           Todos los datos se almacenan localmente en tu navegador (IndexedDB/localStorage).
           No se envían a servidores externos salvo que actives las opciones arriba.
         </p>
-        <button style={styles.secondaryButton} onClick={() => { if(confirm('¿Eliminar TODOS los datos locales?')) storage.maintenance.clearAllData() }}>
+        <button
+          type="button"
+          className="btn-ghost settings-btn--danger"
+          onClick={() => { if (confirm('¿Eliminar TODOS los datos locales?')) storage.maintenance.clearAllData(); }}
+        >
           <TrashIcon size={16} /> Eliminar todos los datos locales
         </button>
       </section>
@@ -700,29 +730,29 @@ function PrivacySettingsPanel({ settings, onChange }: { settings: PrivacySetting
 
 function AboutPanel() {
   return (
-    <div style={styles.panel}>
-      <div style={styles.aboutCard}>
-        <div style={styles.aboutLogo}><TvIcon size={48} /></div>
-        <h2 style={styles.aboutTitle}>STREAMBOX</h2>
-        <p style={styles.aboutVersion}>Versión 1.0.0</p>
-        <p style={styles.aboutDescription}>
+    <div className="settings-panel">
+      <div className="settings-about-card">
+        <div className="settings-about-logo"><TvIcon size={48} /></div>
+        <h2 className="settings-about-title">STREAMBOX</h2>
+        <p className="settings-about-version">Versión 1.0.0</p>
+        <p className="settings-about-description">
           Plataforma multimedia PWA para IPTV, películas y series.
           Compatible con listas M3U/M3U8 y Xtream Codes.
         </p>
-        
-        <div style={styles.aboutLinks}>
-          <a href="https://github.com" target="_blank" rel="noopener" style={styles.aboutLink}>
+
+        <div className="settings-about-links">
+          <a href="https://github.com" target="_blank" rel="noopener" className="settings-about-link">
             <GithubIcon size={16} /> GitHub
           </a>
-          <a href="https://github.com" target="_blank" rel="noopener" style={styles.aboutLink}>
+          <a href="https://github.com" target="_blank" rel="noopener" className="settings-about-link">
             <BugIcon size={16} /> Reportar error
           </a>
-          <a href="https://github.com" target="_blank" rel="noopener" style={styles.aboutLink}>
+          <a href="https://github.com" target="_blank" rel="noopener" className="settings-about-link">
             <InfoIcon size={16} /> Licencia MIT
           </a>
         </div>
 
-        <div style={styles.aboutCredits}>
+        <div className="settings-about-credits">
           <h3>Tecnologías</h3>
           <ul>
             <li>React 18 + TypeScript + Vite</li>
@@ -734,13 +764,13 @@ function AboutPanel() {
           </ul>
         </div>
 
-        <div style={styles.aboutCredits}>
+        <div className="settings-about-credits">
           <h3>Compatibilidad</h3>
           <ul>
-            <li><MonitorIcon size={16} /> Escritorio (Chrome, Firefox, Safari, Edge)</li>
-            <li><SmartphoneIcon size={16} /> Móvil (iOS Safari, Chrome Android)</li>
-            <li><TvIcon size={16} /> Smart TV (Samsung Tizen, LG webOS, Android TV)</li>
-            <li><GamepadIcon size={16} /> Gamepad / Control remoto</li>
+            <li><DesktopIcon size={16} /> Escritorio (Chrome, Firefox, Safari, Edge)</li>
+            <li><MobileIcon size={16} /> Móvil (iOS Safari, Chrome Android)</li>
+            <li><SmartTvIcon size={16} /> Smart TV (Samsung Tizen, LG webOS, Android TV)</li>
+            <li><ControllerIcon size={16} /> Gamepad / Control remoto</li>
           </ul>
         </div>
       </div>
@@ -748,299 +778,26 @@ function AboutPanel() {
   );
 }
 
-function ToggleRow({ label, description, checked, onChange }: { 
-  label: string; 
-  description?: string; 
-  checked: boolean; 
-  onChange: (checked: boolean) => void; 
+function SettingsToggleRow({ label, description, checked, onChange }: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
 }) {
   return (
-    <label style={styles.toggleRow}>
-      <div style={styles.toggleInfo}>
-        <span style={styles.toggleLabel}>{label}</span>
-        {description && <span style={styles.toggleDesc}>{description}</span>}
+    <label className="settings-toggle-row">
+      <div className="settings-toggle-info">
+        <span className="settings-toggle-label">{label}</span>
+        {description && <span className="settings-toggle-desc">{description}</span>}
       </div>
       <input
         type="checkbox"
-        style={styles.toggleInput}
+        className="settings-toggle-input"
         checked={checked}
         onChange={e => onChange(e.target.checked)}
       />
     </label>
   );
 }
-
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    padding: '1.5rem',
-    maxWidth: '900px',
-    margin: '0 auto',
-    background: '#000',
-    color: '#fff',
-    minHeight: '100vh'
-  },
-  header: {
-    marginBottom: '1.5rem'
-  },
-  title: {
-    fontSize: '1.75rem',
-    fontWeight: '700',
-    margin: 0
-  },
-  savedToast: {
-    position: 'fixed',
-    top: '1rem',
-    right: '1rem',
-    background: '#4ade80',
-    color: '#000',
-    padding: '0.75rem 1.5rem',
-    borderRadius: '8px',
-    fontWeight: '600',
-    zIndex: 1000,
-    animation: 'slideIn 0.3s ease'
-  },
-  layout: {
-    display: 'flex',
-    gap: '1.5rem',
-    marginBottom: '1.5rem'
-  },
-  tabBar: {
-    width: '200px',
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.25rem'
-  },
-  tabButton: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.75rem',
-    padding: '0.875rem 1rem',
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '8px',
-    color: '#b3b3b3',
-    fontSize: '0.95rem',
-    fontWeight: '500',
-    cursor: 'pointer',
-    textAlign: 'left',
-    transition: 'all 0.2s'
-  },
-  tabButtonActive: {
-    background: '#e50914',
-    border: '1px solid #e50914',
-    color: '#fff'
-  },
-  tabIcon: {
-    fontSize: '1.1rem'
-  },
-  panelContainer: {
-    flex: 1,
-    minWidth: 0
-  },
-  panel: {
-    background: '#141414',
-    borderRadius: '12px',
-    padding: '1.5rem',
-    border: '1px solid #2a2a2a'
-  },
-  section: {
-    marginBottom: '2rem',
-    paddingBottom: '1.5rem',
-    borderBottom: '1px solid #2a2a2a'
-  },
-  sectionTitle: {
-    fontSize: '1.1rem',
-    fontWeight: '600',
-    margin: '0 0 1rem',
-    color: '#e5e5e5'
-  },
-  fieldGroup: {
-    marginBottom: '1rem'
-  },
-  label: {
-    display: 'block',
-    fontSize: '0.875rem',
-    fontWeight: '500',
-    marginBottom: '0.5rem',
-    color: '#e5e5e5'
-  },
-  select: {
-    width: '100%',
-    maxWidth: '300px',
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    padding: '0.625rem 1rem',
-    color: '#fff',
-    fontSize: '0.9rem'
-  },
-  input: {
-    width: '100%',
-    maxWidth: '400px',
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    padding: '0.625rem 1rem',
-    color: '#fff',
-    fontSize: '0.9rem'
-  },
-  numberInput: {
-    width: '100%',
-    maxWidth: '120px',
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    padding: '0.625rem 1rem',
-    color: '#fff',
-    fontSize: '0.9rem'
-  },
-  slider: {
-    width: '100%',
-    maxWidth: '300px',
-    accentColor: '#e50914'
-  },
-  colorInput: {
-    width: '60px',
-    height: '40px',
-    border: 'none',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    padding: 0
-  },
-  toggleRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '0.75rem 0',
-    cursor: 'pointer'
-  },
-  toggleInfo: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.25rem'
-  },
-  toggleLabel: {
-    fontSize: '0.95rem',
-    fontWeight: '500'
-  },
-  toggleDesc: {
-    fontSize: '0.8rem',
-    color: '#b3b3b3'
-  },
-  toggleInput: {
-    width: '44px',
-    height: '24px',
-    accentColor: '#e50914',
-    cursor: 'pointer'
-  },
-  actions: {
-    display: 'flex',
-    justifyContent: 'flex-end',
-    gap: '1rem',
-    paddingTop: '1.5rem',
-    borderTop: '1px solid #2a2a2a',
-    flexWrap: 'wrap'
-  },
-  primaryButton: {
-    padding: '0.75rem 1.5rem',
-    background: '#e50914',
-    color: '#fff',
-    border: 'none',
-    borderRadius: '6px',
-    fontWeight: '600',
-    cursor: 'pointer',
-    fontSize: '0.95rem'
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-    cursor: 'not-allowed'
-  },
-  secondaryButton: {
-    padding: '0.75rem 1.5rem',
-    background: 'transparent',
-    color: '#b3b3b3',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '0.95rem'
-  },
-  dangerButton: {
-    padding: '0.75rem 1.5rem',
-    background: 'transparent',
-    color: '#f87171',
-    border: '1px solid #f87171',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '0.95rem'
-  },
-  fileInput: {
-    display: 'none'
-  },
-  aboutCard: {
-    background: '#141414',
-    borderRadius: '12px',
-    padding: '2rem',
-    border: '1px solid #2a2a2a',
-    textAlign: 'center'
-  },
-  aboutLogo: {
-    fontSize: '4rem',
-    marginBottom: '1rem'
-  },
-  aboutTitle: {
-    fontSize: '2rem',
-    fontWeight: '700',
-    margin: '0 0 0.5rem',
-    background: 'linear-gradient(90deg, #e50914, #ff4444)',
-    WebkitBackgroundClip: 'text',
-    WebkitTextFillColor: 'transparent'
-  },
-  aboutVersion: {
-    color: '#b3b3b3',
-    margin: '0 0 1.5rem'
-  },
-  aboutDescription: {
-    color: '#e5e5e5',
-    margin: '0 0 2rem',
-    maxWidth: '500px',
-    marginLeft: 'auto',
-    marginRight: 'auto'
-  },
-  aboutLinks: {
-    display: 'flex',
-    justifyContent: 'center',
-    gap: '1.5rem',
-    marginBottom: '2rem'
-  },
-  aboutLink: {
-    color: '#e50914',
-    textDecoration: 'none',
-    fontWeight: '500'
-  },
-  aboutCredits: {
-    textAlign: 'left',
-    maxWidth: '400px',
-    margin: '1.5rem auto 0',
-    paddingTop: '1.5rem',
-    borderTop: '1px solid #2a2a2a'
-  },
-  description: {
-    color: '#b3b3b3',
-    fontSize: '0.9rem',
-    lineHeight: 1.6,
-    marginBottom: '1rem'
-  }
-};
-
-// Add animation
-const styleSheet = document.createElement('style');
-styleSheet.textContent = `
-  @keyframes slideIn {
-    from { opacity: 0; transform: translateX(20px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-`;
-document.head.appendChild(styleSheet);
 
 export default SettingsPage;
