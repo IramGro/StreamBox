@@ -1,0 +1,93 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { UIContentItem } from '../../models';
+import { PosterImage } from '../ui/Image';
+import { PlayIcon, StarIcon } from '../ui/Icons';
+
+interface MediaCardProps {
+  item: UIContentItem;
+  to: string;
+  mode: 'grid' | 'list';
+  meta: string;
+  actionLabel: string;
+  isNew?: boolean;
+}
+
+/**
+ * Shared premium poster/list card for movies and series.
+ * The parent decides the destination and the metadata shown under the title.
+ */
+export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: MediaCardProps) {
+  const hasRating = typeof item.rating === 'number' && item.rating > 0;
+  const tags = (item.genres || []).filter(Boolean).slice(0, 3);
+
+  if (mode === 'list') {
+    return (
+      <Link to={to} className="catalog-list-row" aria-label={`${item.name}, ${actionLabel}`}>
+        <div className="catalog-list-poster">
+          <PosterImage src={item.poster} alt="" loading="lazy" />
+        </div>
+
+        <div className="catalog-list-body">
+          <div className="catalog-list-top">
+            <h3 className="catalog-list-title">{item.name}</h3>
+            {hasRating && (
+              <span className="catalog-list-rating">
+                <StarIcon size={12} filled />
+                {item.rating!.toFixed(1)}
+              </span>
+            )}
+          </div>
+
+          {meta && <p className="catalog-list-meta">{meta}</p>}
+          {item.description && <p className="catalog-list-desc">{item.description}</p>}
+
+          {tags.length > 0 && (
+            <div className="catalog-list-tags">
+              {tags.map((tag) => (
+                <span className="catalog-list-tag" key={tag}>
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <span className="catalog-list-play" aria-hidden="true">
+          <PlayIcon size={16} />
+        </span>
+      </Link>
+    );
+  }
+
+  return (
+    <Link to={to} className="catalog-card" aria-label={`${item.name}, ${actionLabel}`}>
+      <div className="catalog-card-poster">
+        <PosterImage src={item.poster} alt="" className="catalog-card-img" loading="lazy" />
+
+        {isNew && <span className="catalog-badge catalog-badge--new">Nuevo</span>}
+
+        {hasRating && (
+          <span className="catalog-rating">
+            <StarIcon size={11} filled />
+            {item.rating!.toFixed(1)}
+          </span>
+        )}
+
+        <span className="catalog-card-play" aria-hidden="true">
+          <span>
+            <PlayIcon size={14} />
+            {actionLabel}
+          </span>
+        </span>
+      </div>
+
+      <div className="catalog-card-body">
+        <h3 className="catalog-card-title">{item.name}</h3>
+        {meta && <p className="catalog-card-meta">{meta}</p>}
+      </div>
+    </Link>
+  );
+}
+
+export default MediaCard;

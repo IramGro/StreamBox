@@ -1,432 +1,436 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { UIContentItem } from '../models';
+import { MediaCard } from '../components/catalog/MediaCard';
 import { PosterImage } from '../components/ui/Image';
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  ClockIcon,
+  FilterIcon,
+  GridIcon,
+  ListIcon,
+  MovieIcon,
+  PlayIcon,
+  SearchIcon,
+} from '../components/ui/Icons';
+import '../styles/catalog.css';
+
+type SortOption = 'added' | 'name' | 'year' | 'rating';
+
+const NEW_BADGE_WINDOW = 1000 * 60 * 60 * 24 * 21;
+const PAGE_SIZE = 120;
+
+function hasArtwork(item: UIContentItem): boolean {
+  return Boolean(item.poster || item.backdrop);
+}
+
+function isNewItem(item: UIContentItem): boolean {
+  if (!item.createdAt) return false;
+  return Date.now() - item.createdAt < NEW_BADGE_WINDOW;
+}
+
+function formatDuration(seconds?: number): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const totalMinutes = Math.round(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours <= 0) return `${minutes} min`;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${minutes} min`;
+}
+
+function buildMeta(movie: UIContentItem): string {
+  return [
+    movie.year ? String(movie.year) : '',
+    movie.genres?.slice(0, 2).join(', ') || '',
+    formatDuration(movie.duration),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function moviePath(movie: UIContentItem): string {
+  return `/player/movie/${movie.id}`;
+}
 
 export function MoviesPage() {
   const [movies, setMovies] = useState<UIContentItem[]>([]);
-  const [filteredMovies, setFilteredMovies] = useState<UIContentItem[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [genres, setGenres] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'name' | 'year' | 'rating'>('name');
+  const [sortBy, setSortBy] = useState<SortOption>('added');
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [visibleCount, setVisibleCount] = useState(120);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   useEffect(() => {
+    let cancelled = false;
+
+    const loadMovies = async () => {
+      try {
+        const contentData = await storage.content.getAll({ type: ['movie'], pageSize: 30000 });
+        if (!cancelled) setMovies(contentData.items as UIContentItem[]);
+      } catch (err) {
+        console.error('Error loading movies:', err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
     loadMovies();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const loadMovies = async () => {
-    try {
-      const [contentData, catsData] = await Promise.all([
-        storage.content.getAll({ type: ['movie'], pageSize: 30000 }),
-        storage.categories.getAll(undefined, 'movie')
-      ]);
-      
-      setMovies(contentData.items);
-      
-      // Extract unique categories and genres
-      const allCats = new Set<string>();
-      const allGenres = new Set<string>();
-      contentData.items.forEach(item => {
-        item.categories?.forEach(c => allCats.add(c));
-        item.genres?.forEach(g => allGenres.add(g));
-      });
-      setCategories(Array.from(allCats).sort());
-      setGenres(Array.from(allGenres).sort());
-    } catch (err) {
-      console.error('Error loading movies:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const categories = useMemo(() => {
+    const all = new Set<string>();
+    movies.forEach((movie) => movie.categories?.forEach((category) => all.add(category)));
+    return Array.from(all).sort((a, b) => a.localeCompare(b));
+  }, [movies]);
 
-  useEffect(() => {
+  const genres = useMemo(() => {
+    const all = new Set<string>();
+    movies.forEach((movie) => movie.genres?.forEach((genre) => all.add(genre)));
+    return Array.from(all).sort((a, b) => a.localeCompare(b));
+  }, [movies]);
+
+  const newCount = useMemo(() => movies.filter(isNewItem).length, [movies]);
+
+  const latestMovie = useMemo(() => {
+    return movies.reduce<UIContentItem | null>((best, movie) => {
+      if (!hasArtwork(movie)) return best;
+      if (!best || (movie.createdAt || 0) > (best.createdAt || 0)) return movie;
+      return best;
+    }, null);
+  }, [movies]);
+
+  const filteredMovies = useMemo(() => {
     let result = [...movies];
 
     if (selectedCategory !== 'all') {
-      result = result.filter(m => m.categories?.includes(selectedCategory));
+      result = result.filter((movie) => movie.categories?.includes(selectedCategory));
     }
     if (selectedGenre !== 'all') {
-      result = result.filter(m => m.genres?.includes(selectedGenre));
+      result = result.filter((movie) => movie.genres?.includes(selectedGenre));
     }
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(m => 
-        m.name.toLowerCase().includes(q) || 
-        m.description?.toLowerCase().includes(q)
+    if (searchQuery.trim()) {
+      const query = searchQuery.trim().toLowerCase();
+      result = result.filter(
+        (movie) =>
+          movie.name.toLowerCase().includes(query) ||
+          movie.description?.toLowerCase().includes(query)
       );
     }
 
     result.sort((a, b) => {
+      if (sortBy === 'added') {
+        return (b.createdAt || 0) - (a.createdAt || 0) || a.name.localeCompare(b.name);
+      }
       if (sortBy === 'name') return a.name.localeCompare(b.name);
-      if (sortBy === 'year') return (b.year || 0) - (a.year || 0);
-      if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
-      return 0;
+      if (sortBy === 'year') return (b.year || 0) - (a.year || 0) || a.name.localeCompare(b.name);
+      return (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name);
     });
 
-    setFilteredMovies(result);
-    setVisibleCount(120);
+    return result;
   }, [movies, selectedCategory, selectedGenre, searchQuery, sortBy]);
 
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedCategory, selectedGenre, searchQuery, sortBy]);
+
+  const resetFilters = () => {
+    setSelectedCategory('all');
+    setSelectedGenre('all');
+    setSearchQuery('');
+    setSortBy('added');
+  };
+
+  const heroArt = latestMovie?.backdrop || latestMovie?.poster;
+  const visibleMovies = filteredMovies.slice(0, visibleCount);
+  const asideMeta = latestMovie
+    ? [latestMovie.year, formatDuration(latestMovie.duration), latestMovie.genres?.[0]]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+
   if (loading) {
-    return <div style={styles.loading}>Cargando películas...</div>;
-  }
-
-  return (
-    <div style={styles.container}>
-      <header style={styles.header}>
-        <h1 style={styles.title}>Películas</h1>
-        <div style={styles.filters}>
-          <select style={styles.select} value={selectedCategory} onChange={e => setSelectedCategory(e.target.value)}>
-            <option value="all">Todas las categorías</option>
-            {categories.map(c => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <select style={styles.select} value={selectedGenre} onChange={e => setSelectedGenre(e.target.value)}>
-            <option value="all">Todos los géneros</option>
-            {genres.map(g => <option key={g} value={g}>{g}</option>)}
-          </select>
-          <select style={styles.select} value={sortBy} onChange={e => setSortBy(e.target.value as any)}>
-            <option value="name">Nombre</option>
-            <option value="year">Año (nuevo primero)</option>
-            <option value="rating">Mejor valoradas</option>
-          </select>
-          <input
-            type="search"
-            style={styles.searchInput}
-            placeholder="Buscar películas..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-          />
-          <div style={styles.viewToggle}>
-            <button 
-              style={{ ...styles.viewBtn, ...(viewMode === 'grid' ? styles.viewBtnActive : {}) }}
-              onClick={() => setViewMode('grid')}
-            >Cuadrícula</button>
-            <button 
-              style={{ ...styles.viewBtn, ...(viewMode === 'list' ? styles.viewBtnActive : {}) }}
-              onClick={() => setViewMode('list')}
-            >Lista</button>
-          </div>
-        </div>
-      </header>
-
-      {filteredMovies.length === 0 ? (
-        <div style={styles.emptyState}>
-          <h2>No se encontraron películas</h2>
-          <p>Intenta cambiar los filtros o la búsqueda</p>
-        </div>
-      ) : (
-        <>
-          <div style={viewMode === 'grid' ? styles.grid : styles.list} role="list">
-            {filteredMovies.slice(0, visibleCount).map(movie => (
-              <MovieCard key={movie.id} movie={movie} mode={viewMode} />
+    return (
+      <div className="catalog-page">
+        <div className="catalog-skeleton">
+          <div className="skeleton catalog-skeleton-hero" />
+          <div className="skeleton catalog-skeleton-toolbar" />
+          <div className="catalog-skeleton-grid">
+            {Array.from({ length: 12 }).map((_, index) => (
+              <div className="skeleton catalog-skeleton-card" key={index} />
             ))}
           </div>
-          {visibleCount < filteredMovies.length && (
-            <div style={styles.loadMoreWrapper}>
-              <button
-                style={styles.loadMoreButton}
-                onClick={() => setVisibleCount(c => c + 120)}
-              >
-                Cargar más ({filteredMovies.length - visibleCount} restantes)
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
+        </div>
+      </div>
+    );
+  }
 
-function MovieCard({ movie, mode }: { movie: UIContentItem; mode: 'grid' | 'list' }) {
-  const playerPath = `/player/${movie.type}/${movie.id}`;
-  
-  if (mode === 'list') {
+  if (movies.length === 0) {
     return (
-      <Link to={playerPath} style={styles.cardLink}>
-        <article style={styles.listItem} role="listitem">
-          <div style={styles.listPosterWrapper}>
-            <PosterImage
-              src={movie.poster}
-              alt={movie.name}
-              style={styles.listPoster}
-              placeholder="MOVIE"
-            />
+      <div className="catalog-page">
+        <div className="catalog-empty catalog-empty--page">
+          <div className="catalog-empty-icon">
+            <MovieIcon size={30} />
           </div>
-          <div style={styles.listInfo}>
-            <h3 style={styles.listTitle}>{movie.name}</h3>
-            <p style={styles.listMeta}>
-              {movie.year && `${movie.year} · `}
-              {movie.genres?.slice(0, 3).join(', ') || 'Sin género'}
-            </p>
-            {movie.description && <p style={styles.listDescription}>{movie.description}</p>}
-            <div style={styles.listRating}>
-              {movie.rating && <span>★ {movie.rating}/10</span>}
-              {movie.duration && <span>{Math.floor(movie.duration / 60)}h {movie.duration % 60}m</span>}
-            </div>
-          </div>
-        </article>
-      </Link>
+          <h2>Tu catálogo de películas está vacío</h2>
+          <p>Sincroniza tu proveedor para llenar esta sección con estrenos y clásicos.</p>
+          <Link to="/providers" className="catalog-reset-btn">
+            Ir a proveedores
+          </Link>
+        </div>
+      </div>
     );
   }
 
   return (
-    <Link to={playerPath} style={styles.cardLink}>
-      <article style={styles.gridCard} role="listitem">
-        <div style={styles.gridPosterWrapper}>
-          <PosterImage
-            src={movie.poster}
-            alt={movie.name}
-            style={styles.gridPoster}
-            loading="lazy"
-            placeholder="MOVIE"
-          />
-          
-          {movie.rating && (
-            <span style={styles.ratingBadge}>★ {movie.rating}</span>
+    <div className="catalog-page">
+      <section className="catalog-hero" aria-labelledby="movies-title">
+        {heroArt && (
+          <div className="catalog-hero-art" style={{ backgroundImage: `url("${heroArt}")` }} />
+        )}
+
+        <div className="catalog-hero-inner">
+          <div className="catalog-hero-copy">
+            <span className="catalog-eyebrow">
+              <span className="catalog-eyebrow-dot" />
+              Tu catálogo
+            </span>
+            <h1 className="catalog-title" id="movies-title">
+              Películas
+            </h1>
+            <p className="catalog-subtitle">
+              Estrenos, clásicos y todo el cine que llegó a tu biblioteca. Encuentra tu próxima
+              película en segundos.
+            </p>
+            <div className="catalog-hero-stats">
+              <span className="catalog-hero-stat">
+                <strong>{movies.length.toLocaleString('es-ES')}</strong> títulos
+              </span>
+              {categories.length > 0 && (
+                <span className="catalog-hero-stat">
+                  <strong>{categories.length}</strong> categorías
+                </span>
+              )}
+              {newCount > 0 && (
+                <span className="catalog-hero-stat catalog-hero-stat--accent">
+                  <strong>{newCount}</strong> novedades
+                </span>
+              )}
+            </div>
+          </div>
+
+          {latestMovie && (
+            <aside className="catalog-hero-aside" aria-label="Última película agregada">
+              <p className="catalog-aside-label">
+                <span className="catalog-eyebrow-dot" />
+                Última incorporación
+              </p>
+              <Link
+                to={moviePath(latestMovie)}
+                className="catalog-aside-card"
+                aria-label={`Reproducir ${latestMovie.name}`}
+              >
+                <div className="catalog-aside-poster">
+                  <PosterImage src={latestMovie.poster} alt="" loading="lazy" />
+                </div>
+                <div className="catalog-aside-info">
+                  <strong>{latestMovie.name}</strong>
+                  <span>{asideMeta}</span>
+                </div>
+                <span className="catalog-aside-play" aria-hidden="true">
+                  <PlayIcon size={14} />
+                </span>
+              </Link>
+            </aside>
           )}
         </div>
-        <div style={styles.gridInfo}>
-          <h3 style={styles.gridTitle}>{movie.name}</h3>
-          <p style={styles.gridMeta}>
-            {movie.year && `${movie.year} · `}
-            {movie.genres?.[0] || ''}
-          </p>
+      </section>
+
+      <div className="catalog-body">
+        <div className="catalog-toolbar" role="search">
+          <div className="catalog-toolbar-main">
+            <label className="catalog-search">
+              <SearchIcon size={17} className="catalog-search-icon" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Buscar películas, actores, géneros..."
+                aria-label="Buscar películas"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="catalog-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpiar búsqueda"
+                >
+                  <CloseIcon size={14} />
+                </button>
+              )}
+            </label>
+
+            <div className="catalog-view" role="group" aria-label="Modo de vista">
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'grid' ? ' is-active' : ''}`}
+                aria-label="Cuadrícula"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+              >
+                <GridIcon size={15} />
+                <span>Cuadrícula</span>
+              </button>
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'list' ? ' is-active' : ''}`}
+                aria-label="Lista"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+              >
+                <ListIcon size={15} />
+                <span>Lista</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="catalog-toolbar-filters">
+            {categories.length > 0 && (
+              <label className="catalog-select">
+                <FilterIcon size={14} className="catalog-select-icon" />
+                <select
+                  value={selectedCategory}
+                  onChange={(event) => setSelectedCategory(event.target.value)}
+                  aria-label="Filtrar por categoría"
+                >
+                  <option value="all">Todas las categorías</option>
+                  {categories.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDownIcon size={14} className="catalog-select-chevron" />
+              </label>
+            )}
+
+            <label className="catalog-select">
+              <ClockIcon size={14} className="catalog-select-icon" />
+              <select
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value as SortOption)}
+                aria-label="Ordenar películas"
+              >
+                <option value="added">Recién agregadas</option>
+                <option value="name">Nombre (A-Z)</option>
+                <option value="year">Año (nuevo primero)</option>
+                <option value="rating">Mejor valoradas</option>
+              </select>
+              <ChevronDownIcon size={14} className="catalog-select-chevron" />
+            </label>
+
+            <span className="catalog-results" aria-live="polite">
+              <strong>{filteredMovies.length.toLocaleString('es-ES')}</strong> resultados
+            </span>
+          </div>
+
+          {genres.length > 0 && (
+            <div className="catalog-chips" role="group" aria-label="Filtrar por género">
+              <button
+                type="button"
+                className={`catalog-chip${selectedGenre === 'all' ? ' is-active' : ''}`}
+                aria-pressed={selectedGenre === 'all'}
+                onClick={() => setSelectedGenre('all')}
+              >
+                Todos
+              </button>
+              {genres.map((genre) => (
+                <button
+                  type="button"
+                  key={genre}
+                  className={`catalog-chip${selectedGenre === genre ? ' is-active' : ''}`}
+                  aria-pressed={selectedGenre === genre}
+                  onClick={() => setSelectedGenre(genre)}
+                >
+                  {genre}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      </article>
-    </Link>
+
+        {filteredMovies.length === 0 ? (
+          <div className="catalog-empty">
+            <div className="catalog-empty-icon">
+              <SearchIcon size={28} />
+            </div>
+            <h2>No encontramos películas con esos filtros</h2>
+            <p>Prueba con otra búsqueda, cambia el género o vuelve a ver todo el catálogo.</p>
+            <button type="button" className="catalog-reset-btn" onClick={resetFilters}>
+              Limpiar filtros
+            </button>
+          </div>
+        ) : (
+          <>
+            {viewMode === 'grid' ? (
+              <div className="catalog-grid">
+                {visibleMovies.map((movie) => (
+                  <MediaCard
+                    key={movie.id}
+                    item={movie}
+                    to={moviePath(movie)}
+                    mode="grid"
+                    meta={buildMeta(movie)}
+                    actionLabel="Reproducir"
+                    isNew={isNewItem(movie)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="catalog-list">
+                {visibleMovies.map((movie) => (
+                  <MediaCard
+                    key={movie.id}
+                    item={movie}
+                    to={moviePath(movie)}
+                    mode="list"
+                    meta={buildMeta(movie)}
+                    actionLabel="Reproducir"
+                    isNew={isNewItem(movie)}
+                  />
+                ))}
+              </div>
+            )}
+
+            {visibleCount < filteredMovies.length && (
+              <div className="catalog-loadmore">
+                <button
+                  type="button"
+                  className="catalog-loadmore-btn"
+                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                >
+                  Cargar más películas
+                  <ChevronDownIcon size={16} />
+                </button>
+                <span className="catalog-loadmore-hint">
+                  Quedan {(filteredMovies.length - visibleCount).toLocaleString('es-ES')} por
+                  descubrir
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
-
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    padding: '1.5rem',
-    maxWidth: '1400px',
-    margin: '0 auto',
-    background: '#000',
-    color: '#fff',
-    minHeight: '100vh'
-  },
-  loading: {
-    padding: '3rem',
-    textAlign: 'center',
-    color: '#b3b3b3'
-  },
-  header: {
-    marginBottom: '1.5rem'
-  },
-  title: {
-    fontSize: '1.75rem',
-    fontWeight: '700',
-    margin: '0 0 1rem'
-  },
-  filters: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '0.75rem',
-    alignItems: 'center'
-  },
-  select: {
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    padding: '0.5rem 1rem',
-    color: '#fff',
-    fontSize: '0.9rem',
-    minWidth: '160px'
-  },
-  searchInput: {
-    flex: 1,
-    minWidth: '200px',
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    padding: '0.5rem 1rem',
-    color: '#fff',
-    fontSize: '0.9rem'
-  },
-  viewToggle: {
-    display: 'flex',
-    background: '#1e1e1e',
-    borderRadius: '6px',
-    padding: '0.25rem'
-  },
-  viewBtn: {
-    padding: '0.5rem 1rem',
-    background: 'transparent',
-    border: 'none',
-    color: '#b3b3b3',
-    borderRadius: '4px',
-    cursor: 'pointer',
-    fontSize: '0.85rem'
-  },
-  viewBtnActive: {
-    background: '#e50914',
-    color: '#fff'
-  },
-  emptyState: {
-    textAlign: 'center',
-    padding: '4rem',
-    color: '#b3b3b3'
-  },
-  loadMoreWrapper: {
-    display: 'flex',
-    justifyContent: 'center',
-    padding: '2rem 0'
-  },
-  loadMoreButton: {
-    padding: '0.75rem 1.75rem',
-    background: '#1f1f1f',
-    color: '#fff',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    fontSize: '0.95rem',
-    cursor: 'pointer'
-  },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-    gap: '1.25rem'
-  },
-  list: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.75rem'
-  },
-  gridCard: {
-    background: '#141414',
-    borderRadius: '8px',
-    overflow: 'hidden',
-    border: '1px solid #2a2a2a',
-    transition: 'transform 0.2s, border-color 0.2s',
-    cursor: 'pointer'
-  },
-  gridPosterWrapper: {
-    position: 'relative',
-    aspectRatio: '2/3',
-    background: '#1e1e1e',
-    overflow: 'hidden'
-  },
-  gridPoster: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover',
-    transition: 'transform 0.3s'
-  },
-  gridPosterPlaceholder: {
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '3rem'
-  },
-  ratingBadge: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    background: 'rgba(0,0,0,0.8)',
-    color: '#ffd700',
-    padding: '0.25rem 0.5rem',
-    borderRadius: '4px',
-    fontSize: '0.75rem',
-    fontWeight: '600'
-  },
-  gridInfo: {
-    padding: '0.75rem'
-  },
-  gridTitle: {
-    fontSize: '0.875rem',
-    fontWeight: '500',
-    margin: '0 0 0.25rem',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  gridMeta: {
-    fontSize: '0.75rem',
-    color: '#b3b3b3',
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  listItem: {
-    display: 'flex',
-    gap: '1rem',
-    background: '#141414',
-    borderRadius: '8px',
-    overflow: 'hidden',
-    border: '1px solid #2a2a2a',
-    padding: '0.75rem',
-    cursor: 'pointer',
-    transition: 'border-color 0.2s'
-  },
-  listPosterWrapper: {
-    flexShrink: 0,
-    width: '120px',
-    aspectRatio: '2/3',
-    borderRadius: '6px',
-    overflow: 'hidden',
-    background: '#1e1e1e'
-  },
-  listPoster: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover'
-  },
-  listPosterPlaceholder: {
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '2.5rem'
-  },
-  listInfo: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    minWidth: 0,
-    padding: '0.5rem 0'
-  },
-  listTitle: {
-    fontSize: '1.1rem',
-    fontWeight: '600',
-    margin: '0 0 0.5rem'
-  },
-  listMeta: {
-    fontSize: '0.9rem',
-    color: '#b3b3b3',
-    margin: '0 0 0.5rem'
-  },
-  listDescription: {
-    fontSize: '0.875rem',
-    color: '#e5e5e5',
-    margin: '0 0 0.5rem',
-    display: '-webkit-box',
-    WebkitLineClamp: 2,
-    WebkitBoxOrient: 'vertical',
-    overflow: 'hidden'
-  },
-  listRating: {
-    display: 'flex',
-    gap: '1rem',
-    fontSize: '0.875rem',
-    color: '#b3b3b3'
-  },
-  cardLink: {
-    textDecoration: 'none',
-    color: 'inherit',
-    flexShrink: 0
-  }
-};
 
 export default MoviesPage;

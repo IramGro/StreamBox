@@ -1,21 +1,53 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { UIContentItem, EPGProgram } from '../models';
 import { ChannelLogoImage } from '../components/ui/Image';
+import {
+  CalendarIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  FilterIcon,
+  GridIcon,
+  LiveTvIcon,
+  PlayIcon,
+  SearchIcon,
+} from '../components/ui/Icons';
+import '../styles/catalog.css';
+
+const PAGE_SIZE = 120;
 
 function getEpgChannelId(channel: UIContentItem): string {
   return String(channel.metadata?.epgChannelId || channel.metadata?.tvgId || channel.id);
 }
 
+function getCurrentProgram(
+  channel: UIContentItem,
+  epg: Map<string, EPGProgram[]>,
+  now: number
+): EPGProgram | null {
+  return (
+    epg
+      .get(getEpgChannelId(channel))
+      ?.find((program) => program.start <= now && program.end > now) || null
+  );
+}
+
+function programProgress(program: EPGProgram, now: number): number {
+  const span = program.end - program.start;
+  if (span <= 0) return 0;
+  return Math.min(100, Math.max(0, ((now - program.start) / span) * 100));
+}
+
 export function LiveTVPage() {
-  const navigate = useNavigate();
   const [channels, setChannels] = useState<UIContentItem[]>([]);
   const [epg, setEpg] = useState<Map<string, EPGProgram[]>>(new Map());
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'grid' | 'guide'>('grid');
-  const [visibleChannels, setVisibleChannels] = useState(120);
+  const [visibleChannels, setVisibleChannels] = useState(PAGE_SIZE);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState('all');
 
   useEffect(() => {
     loadData();
@@ -27,17 +59,17 @@ export function LiveTVPage() {
     try {
       const [contentData, epgData] = await Promise.all([
         storage.content.getAll({ type: ['live'], pageSize: 5000 }),
-        storage.epg.get()
+        storage.epg.get(),
       ]);
 
       setChannels(contentData.items);
-      setVisibleChannels(120);
-      
+      setVisibleChannels(PAGE_SIZE);
+
       if (epgData?.programs) {
         const epgMap = new Map<string, EPGProgram[]>();
-        epgData.programs.forEach(p => {
-          if (!epgMap.has(p.channelId)) epgMap.set(p.channelId, []);
-          epgMap.get(p.channelId)!.push(p);
+        epgData.programs.forEach((program) => {
+          if (!epgMap.has(program.channelId)) epgMap.set(program.channelId, []);
+          epgMap.get(program.channelId)!.push(program);
         });
         setEpg(epgMap);
       }
@@ -48,134 +80,371 @@ export function LiveTVPage() {
     }
   };
 
-  const handleChannelSelect = (channel: UIContentItem) => {
-    navigate(`/player/live/${channel.id}`);
-  };
+  const groups = useMemo(() => {
+    const counts = new Map<string, number>();
+    channels.forEach((channel) => {
+      if (channel.group) counts.set(channel.group, (counts.get(channel.group) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ name, count }));
+  }, [channels]);
+
+  const topGroups = useMemo(() => groups.slice(0, 8), [groups]);
+
+  const filteredChannels = useMemo(() => {
+    let result = channels;
+
+    if (selectedGroup !== 'all') {
+      result = result.filter((channel) => channel.group === selectedGroup);
+    }
+
+    const query = searchQuery.trim().toLowerCase();
+    if (query) {
+      result = result.filter(
+        (channel) =>
+          channel.name.toLowerCase().includes(query) ||
+          channel.group?.toLowerCase().includes(query)
+      );
+    }
+
+    return result;
+  }, [channels, selectedGroup, searchQuery]);
+
+  useEffect(() => {
+    setVisibleChannels(PAGE_SIZE);
+  }, [selectedGroup, searchQuery]);
+
+  const featuredChannels = useMemo(
+    () => channels.filter((channel) => channel.logo).slice(0, 6),
+    [channels]
+  );
+
+  const now = currentTime.getTime();
+
+  const liveNowCount = useMemo(
+    () => channels.filter((channel) => getCurrentProgram(channel, epg, now)).length,
+    [channels, epg, now]
+  );
+
+  const programCount = useMemo(() => {
+    let total = 0;
+    epg.forEach((programs) => {
+      total += programs.length;
+    });
+    return total;
+  }, [epg]);
+
+  const visibleChannelsSlice = filteredChannels.slice(0, visibleChannels);
 
   if (loading) {
-    return <div style={styles.loading}>Cargando TV en vivo...</div>;
+    return (
+      <div className="catalog-page">
+        <div className="catalog-skeleton">
+          <div className="skeleton catalog-skeleton-hero" />
+          <div className="skeleton catalog-skeleton-toolbar" />
+          <div className="live-skeleton-grid">
+            {Array.from({ length: 12 }).map((_, index) => (
+              <div className="skeleton live-skeleton-card" key={index} />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (channels.length === 0) {
     return (
-      <div style={styles.emptyState}>
-        <h2>No hay canales disponibles</h2>
-        <p>Agrega un proveedor con canales en vivo</p>
+      <div className="catalog-page">
+        <div className="catalog-empty catalog-empty--page">
+          <div className="catalog-empty-icon">
+            <LiveTvIcon size={30} />
+          </div>
+          <h2>No hay canales disponibles</h2>
+          <p>Agrega un proveedor con canales en vivo para empezar a ver TV.</p>
+          <Link to="/providers" className="catalog-reset-btn">
+            Ir a proveedores
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div style={styles.container}>
-      <header style={styles.header}>
-        <h1 style={styles.title}>TV en vivo</h1>
-        <div style={styles.viewToggle}>
-          <button 
-            style={{ ...styles.viewBtn, ...(viewMode === 'grid' ? styles.viewBtnActive : {}) }}
-            onClick={() => setViewMode('grid')}
-          >
-            Cuadrícula
-          </button>
-          <button 
-            style={{ ...styles.viewBtn, ...(viewMode === 'guide' ? styles.viewBtnActive : {}) }}
-            onClick={() => setViewMode('guide')}
-          >
-            Guía EPG
-          </button>
-        </div>
-      </header>
+    <div className="catalog-page">
+      <section className="catalog-hero live-hero" aria-labelledby="live-title">
+        <div className="catalog-hero-inner">
+          <div className="catalog-hero-copy">
+            <span className="catalog-eyebrow">
+              <span className="catalog-live-dot" />
+              En directo
+            </span>
+            <h1 className="catalog-title" id="live-title">
+              TV en vivo
+            </h1>
+            <p className="catalog-subtitle">
+              Tus canales favoritos al instante, con guía de programación para que nunca te
+              pierdas lo que está al aire.
+            </p>
+            <div className="catalog-hero-stats">
+              <span className="catalog-hero-stat">
+                <strong>{channels.length.toLocaleString('es-ES')}</strong> canales
+              </span>
+              {groups.length > 0 && (
+                <span className="catalog-hero-stat">
+                  <strong>{groups.length}</strong> grupos
+                </span>
+              )}
+              {liveNowCount > 0 && (
+                <span className="catalog-hero-stat catalog-hero-stat--accent">
+                  <strong>{liveNowCount}</strong> al aire ahora
+                </span>
+              )}
+            </div>
+          </div>
 
-      {viewMode === 'grid' ? (
-        <ChannelGrid 
-          channels={channels.slice(0, visibleChannels)} 
-          epg={epg}
-          currentTime={currentTime}
-          onSelect={handleChannelSelect}
-        />
-      ) : (
-        <EPGGuide 
-          channels={channels.slice(0, visibleChannels)} 
-          epg={epg}
-          currentTime={currentTime}
-          onSelect={handleChannelSelect}
-        />
-      )}
-
-      {visibleChannels < channels.length && (
-        <div style={styles.loadMoreWrapper}>
-          <button
-            style={styles.loadMoreButton}
-            onClick={() => setVisibleChannels(c => c + 120)}
-          >
-            Cargar más canales ({channels.length - visibleChannels} restantes)
-          </button>
+          {featuredChannels.length > 0 && (
+            <div className="live-hero-wall" aria-label="Canales destacados">
+              {featuredChannels.map((channel) => (
+                <div className="live-hero-tile" key={channel.id}>
+                  <span className="live-hero-tile-dot" />
+                  <ChannelLogoImage
+                    src={channel.logo}
+                    alt={channel.name}
+                    placeholder="LIVE"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </section>
+
+      <div className="catalog-body">
+        <div className="catalog-toolbar" role="search">
+          <div className="catalog-toolbar-main">
+            <label className="catalog-search">
+              <SearchIcon size={17} className="catalog-search-icon" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Buscar canales o grupos..."
+                aria-label="Buscar canales"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="catalog-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpiar búsqueda"
+                >
+                  <CloseIcon size={14} />
+                </button>
+              )}
+            </label>
+
+            <div className="catalog-view" role="group" aria-label="Modo de vista">
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'grid' ? ' is-active' : ''}`}
+                aria-label="Cuadrícula"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+              >
+                <GridIcon size={15} />
+                <span>Cuadrícula</span>
+              </button>
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'guide' ? ' is-active' : ''}`}
+                aria-label="Guía EPG"
+                aria-pressed={viewMode === 'guide'}
+                onClick={() => setViewMode('guide')}
+              >
+                <CalendarIcon size={15} />
+                <span>Guía EPG</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="catalog-toolbar-filters">
+            {groups.length > 0 && (
+              <label className="catalog-select">
+                <FilterIcon size={14} className="catalog-select-icon" />
+                <select
+                  value={selectedGroup}
+                  onChange={(event) => setSelectedGroup(event.target.value)}
+                  aria-label="Filtrar por grupo"
+                >
+                  <option value="all">Todos los grupos</option>
+                  {groups.map((group) => (
+                    <option key={group.name} value={group.name}>
+                      {group.name} ({group.count})
+                    </option>
+                  ))}
+                </select>
+                <ChevronDownIcon size={14} className="catalog-select-chevron" />
+              </label>
+            )}
+
+            <span className="catalog-results" aria-live="polite">
+              <strong>{filteredChannels.length.toLocaleString('es-ES')}</strong> canales
+            </span>
+          </div>
+
+          {topGroups.length > 0 && (
+            <div className="catalog-chips" role="group" aria-label="Filtrar por grupo">
+              <button
+                type="button"
+                className={`catalog-chip${selectedGroup === 'all' ? ' is-active' : ''}`}
+                aria-pressed={selectedGroup === 'all'}
+                onClick={() => setSelectedGroup('all')}
+              >
+                Todos
+              </button>
+              {topGroups.map((group) => (
+                <button
+                  type="button"
+                  key={group.name}
+                  className={`catalog-chip${selectedGroup === group.name ? ' is-active' : ''}`}
+                  aria-pressed={selectedGroup === group.name}
+                  onClick={() => setSelectedGroup(group.name)}
+                >
+                  {group.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {filteredChannels.length === 0 ? (
+          <div className="catalog-empty">
+            <div className="catalog-empty-icon">
+              <SearchIcon size={28} />
+            </div>
+            <h2>No encontramos canales con esos filtros</h2>
+            <p>Prueba con otra búsqueda o vuelve a ver todos los canales disponibles.</p>
+            <button
+              type="button"
+              className="catalog-reset-btn"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedGroup('all');
+              }}
+            >
+              Limpiar filtros
+            </button>
+          </div>
+        ) : viewMode === 'grid' ? (
+          <div className="live-grid" role="list">
+            {visibleChannelsSlice.map((channel) => (
+              <ChannelCard channel={channel} epg={epg} now={now} key={channel.id} />
+            ))}
+          </div>
+        ) : (
+          <EPGGuide channels={visibleChannelsSlice} epg={epg} currentTime={currentTime} />
+        )}
+
+        {filteredChannels.length > 0 && visibleChannels < filteredChannels.length && (
+          <div className="catalog-loadmore">
+            <button
+              type="button"
+              className="catalog-loadmore-btn"
+              onClick={() => setVisibleChannels((count) => count + PAGE_SIZE)}
+            >
+              Cargar más canales
+              <ChevronDownIcon size={16} />
+            </button>
+            <span className="catalog-loadmore-hint">
+              Quedan {(filteredChannels.length - visibleChannels).toLocaleString('es-ES')} por
+              descubrir
+            </span>
+          </div>
+        )}
+
+        {programCount === 0 && viewMode === 'grid' && (
+          <p className="live-epg-hint">
+            La guía de programación aún no está disponible para tu proveedor.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
 
-function ChannelGrid({ 
-  channels, 
-  epg, 
-  currentTime, 
-  onSelect
+function ChannelCard({
+  channel,
+  epg,
+  now,
+}: {
+  channel: UIContentItem;
+  epg: Map<string, EPGProgram[]>;
+  now: number;
+}) {
+  const current = getCurrentProgram(channel, epg, now);
+  const progress = current ? programProgress(current, now) : 0;
+
+  return (
+    <Link
+      to={`/player/live/${channel.id}`}
+      className="live-card"
+      role="listitem"
+      aria-label={`Ver ${channel.name} en vivo`}
+    >
+      <div className="live-card-frame">
+        <ChannelLogoImage
+          src={channel.logo}
+          alt={channel.name}
+          className="live-card-logo"
+          placeholder="LIVE"
+          style={{ padding: 'clamp(10px, 2vw, 22px) clamp(12px, 2.4vw, 26px) clamp(18px, 3vw, 30px)' }}
+        />
+
+        <span className="live-card-live">En vivo</span>
+
+        <span className="live-card-play" aria-hidden="true">
+          <PlayIcon size={16} />
+        </span>
+
+        {current && (
+          <>
+            <div className="live-card-now">
+              <span className="live-card-now-time">
+                {formatTime(current.start)} - {formatTime(current.end)}
+              </span>
+              <span className="live-card-now-title">{current.title}</span>
+            </div>
+            <div className="live-card-progress" aria-hidden="true">
+              <span style={{ width: `${progress}%` }} />
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="live-card-body">
+        <h3 className="live-card-name">{channel.name}</h3>
+        {channel.group && <span className="live-card-group">{channel.group}</span>}
+      </div>
+    </Link>
+  );
+}
+
+function EPGGuide({
+  channels,
+  epg,
+  currentTime,
 }: {
   channels: UIContentItem[];
   epg: Map<string, EPGProgram[]>;
   currentTime: Date;
-  onSelect: (c: UIContentItem) => void;
-}) {
-  return (
-    <div style={styles.grid} role="list">
-      {channels.map(channel => {
-        const current = epg.get(getEpgChannelId(channel))?.find(p => p.start <= currentTime.getTime() && p.end > currentTime.getTime());
-        const playerPath = `/player/live/${channel.id}`;
-        
-        return (
-          <Link to={playerPath} style={styles.channelLink} key={channel.id}>
-            <article style={styles.channelCard} role="listitem">
-              <div style={styles.channelLogoWrapper}>
-                <ChannelLogoImage
-                  src={channel.logo}
-                  alt={channel.name}
-                  style={styles.channelLogo}
-                  placeholder="LIVE"
-                />
-                
-                {current && (
-                  <div style={styles.currentProgram}>
-                    <span style={styles.programTime}>
-                      {formatTime(current.start)} - {formatTime(current.end)}
-                    </span>
-                    <span style={styles.programTitle}>{current.title}</span>
-                  </div>
-                )}
-              </div>
-              <div style={styles.channelInfo}>
-                <h3 style={styles.channelName}>{channel.name}</h3>
-                {channel.group && <span style={styles.channelGroup}>{channel.group}</span>}
-              </div>
-            </article>
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
-function EPGGuide({ channels, epg, currentTime, onSelect }: {
-  channels: UIContentItem[];
-  epg: Map<string, EPGProgram[]>;
-  currentTime: Date;
-  onSelect: (c: UIContentItem) => void;
 }) {
   const now = currentTime.getTime();
   const dayStart = new Date(currentTime);
   dayStart.setHours(0, 0, 0, 0);
   const dayEnd = new Date(dayStart);
   dayEnd.setHours(23, 59, 59, 999);
-  
+
   // Generate time slots (30 min intervals)
   const timeSlots: Date[] = [];
   for (let t = dayStart.getTime(); t <= dayEnd.getTime(); t += 30 * 60 * 1000) {
@@ -183,465 +452,113 @@ function EPGGuide({ channels, epg, currentTime, onSelect }: {
   }
 
   const channelsWithPrograms = channels
-    .map(channel => {
+    .map((channel) => {
       const programs = epg.get(getEpgChannelId(channel)) || [];
-      const todaysPrograms = programs.filter(p => 
-        p.start < dayEnd.getTime() && p.end > dayStart.getTime()
+      const todaysPrograms = programs.filter(
+        (program) => program.start < dayEnd.getTime() && program.end > dayStart.getTime()
       );
       return { channel, programs: todaysPrograms };
     })
-    .filter(c => c.programs.length > 0);
+    .filter((entry) => entry.programs.length > 0);
 
-  return (
-    <div style={styles.guideContainer}>
-      {/* Time header */}
-      <div style={styles.guideTimeHeader}>
-        <div style={styles.guideChannelHeader}>Canal</div>
-        {timeSlots.map(slot => (
-          <div key={slot.getTime()} style={styles.guideTimeSlot}>
-            {formatTimeShort(slot)}
-          </div>
-        ))}
+  const daySpan = dayEnd.getTime() - dayStart.getTime();
+  const nowPercent = Math.min(100, Math.max(0, ((now - dayStart.getTime()) / daySpan) * 100));
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || channelsWithPrograms.length === 0) return;
+    const channelColumn = 190;
+    const target =
+      (nowPercent / 100) * el.scrollWidth - (el.clientWidth + channelColumn) / 2;
+    el.scrollLeft = Math.max(0, target);
+    // Only center on "now" when the guide opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (channelsWithPrograms.length === 0) {
+    return (
+      <div className="live-guide-empty">
+        <h3>Sin programación EPG disponible</h3>
+        <p>
+          Tu proveedor no envió la guía de programación para estos canales. Puedes seguir
+          viéndolos desde la vista de cuadrícula.
+        </p>
       </div>
-
-      {/* Channel rows */}
-      <div style={styles.guideRows} role="list">
-        {channelsWithPrograms.map(({ channel, programs }) => (
-          <div key={channel.id} style={styles.guideRow} role="listitem">
-            <div style={styles.guideChannelCell}>
-              <ChannelLogoImage
-                src={channel.logo}
-                alt={channel.name}
-                style={styles.guideChannelLogo}
-                placeholder="LIVE"
-              />
-              <span style={styles.guideChannelName}>{channel.name}</span>
-            </div>
-            <div style={styles.guideProgramsCell}>
-              {programs.map(program => {
-                const start = Math.max(program.start, dayStart.getTime());
-                const end = Math.min(program.end, dayEnd.getTime());
-                const left = ((start - dayStart.getTime()) / (dayEnd.getTime() - dayStart.getTime())) * 100;
-                const width = ((end - start) / (dayEnd.getTime() - dayStart.getTime())) * 100;
-                const isLive = program.start <= now && program.end > now;
-                const playerPath = `/player/live/${channel.id}`;
-                
-                return (
-                  <Link to={playerPath} style={styles.guideProgramLink} key={program.id}>
-                    <div
-                      style={{
-                        ...styles.guideProgram,
-                        left: `${left}%`,
-                        width: `${width}%`,
-                        ...(isLive ? styles.guideProgramLive : {})
-                      }}
-                    >
-                      <span style={styles.guideProgramTime}>
-                        {formatTime(program.start)}
-                      </span>
-                      <span style={styles.guideProgramTitle}>{program.title}</span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function PlayerOverlay({ channel, currentProgram, onClose }: {
-  channel: UIContentItem;
-  currentProgram: EPGProgram | null;
-  onClose: () => void;
-}) {
-  return (
-    <div style={styles.overlay} onClick={onClose}>
-      <div style={styles.playerPanel} onClick={e => e.stopPropagation()}>
-        <header style={styles.playerHeader}>
-          <div>
-            {channel.logo && <img src={channel.logo} alt={channel.name} style={styles.playerChannelLogo} />}
-            <div>
-              <h3 style={styles.playerChannelName}>{channel.name}</h3>
-              {currentProgram && (
-                <p style={styles.playerProgram}>
-                  {currentProgram.title} · {formatTime(currentProgram.start)} - {formatTime(currentProgram.end)}
-                </p>
-              )}
-            </div>
-          </div>
-          <button style={styles.closeBtn} onClick={onClose}>×</button>
-        </header>
-        
-        <div style={styles.playerVideo}>
-          <div style={styles.videoPlaceholder}>
-            Reproduciendo: {channel.streamUrl || 'Sin URL'}
-          </div>
-        </div>
-        
-        <div style={styles.playerControls}>
-          <button style={styles.controlBtn} title="Retroceder">◀◀</button>
-          <button style={{ ...styles.controlBtn, ...styles.playBtn }} title="Pausar">❚❚</button>
-          <button style={styles.controlBtn} title="Adelantar">▶▶</button>
-          <div style={styles.volumeControl}>
-            <span title="Volumen">♪</span>
-            <input type="range" style={styles.volumeSlider} min="0" max="1" step="0.1" defaultValue="0.8" />
-          </div>
-          <button style={styles.controlBtn} title="Pantalla completa">⛶</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const formatTime = (ts: number) => new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-const formatTimeShort = (d: Date) => d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    padding: '1.5rem',
-    maxWidth: '100%',
-    background: '#000',
-    color: '#fff',
-    minHeight: '100vh'
-  },
-  loading: {
-    padding: '3rem',
-    textAlign: 'center',
-    color: '#b3b3b3'
-  },
-  emptyState: {
-    textAlign: 'center',
-    padding: '4rem',
-    color: '#b3b3b3'
-  },
-  loadMoreWrapper: {
-    display: 'flex',
-    justifyContent: 'center',
-    padding: '2rem 0'
-  },
-  loadMoreButton: {
-    padding: '0.75rem 1.75rem',
-    background: '#1f1f1f',
-    color: '#fff',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    fontSize: '0.95rem',
-    cursor: 'pointer'
-  },
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '1.5rem',
-    flexWrap: 'wrap',
-    gap: '1rem'
-  },
-  title: {
-    fontSize: '1.75rem',
-    fontWeight: '700',
-    margin: 0
-  },
-  viewToggle: {
-    display: 'flex',
-    gap: '0.5rem',
-    background: '#1e1e1e',
-    padding: '0.25rem',
-    borderRadius: '8px'
-  },
-  viewBtn: {
-    padding: '0.5rem 1rem',
-    background: 'transparent',
-    border: 'none',
-    color: '#b3b3b3',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '0.9rem'
-  },
-  viewBtnActive: {
-    background: '#e50914',
-    color: '#fff'
-  },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-    gap: '1rem'
-  },
-  channelCard: {
-    background: '#141414',
-    borderRadius: '12px',
-    overflow: 'hidden',
-    border: '1px solid #2a2a2a',
-    transition: 'border-color 0.2s, transform 0.2s',
-    cursor: 'pointer'
-  },
-  channelCardSelected: {
-    border: '1px solid #e50914',
-    transform: 'scale(1.02)',
-    boxShadow: '0 0 20px rgba(229, 9, 20, 0.3)'
-  },
-  channelLogoWrapper: {
-    position: 'relative',
-    aspectRatio: '16/9',
-    background: '#1e1e1e',
-    overflow: 'hidden'
-  },
-  channelLogo: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'contain',
-    padding: '0.5rem'
-  },
-  channelLogoPlaceholder: {
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '3rem'
-  },
-  currentProgram: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
-    padding: '0.75rem',
-    fontSize: '0.75rem'
-  },
-  programTime: {
-    display: 'block',
-    color: '#b3b3b3',
-    marginBottom: '0.25rem'
-  },
-  programTitle: {
-    display: 'block',
-    fontWeight: '500',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  channelInfo: {
-    padding: '0.75rem'
-  },
-  channelName: {
-    fontSize: '0.9rem',
-    fontWeight: '500',
-    margin: '0 0 0.25rem',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  channelGroup: {
-    fontSize: '0.75rem',
-    color: '#b3b3b3'
-  },
-  guideContainer: {
-    overflow: 'auto',
-    height: 'calc(100vh - 180px)'
-  },
-  guideTimeHeader: {
-    display: 'grid',
-    gridTemplateColumns: '160px repeat(48, 1fr)',
-    position: 'sticky',
-    top: 0,
-    background: '#141414',
-    borderBottom: '1px solid #2a2a2a',
-    zIndex: 10
-  },
-  guideChannelHeader: {
-    padding: '0.5rem',
-    fontWeight: '600',
-    borderRight: '1px solid #2a2a2a'
-  },
-  guideTimeSlot: {
-    padding: '0.5rem 0',
-    textAlign: 'center',
-    fontSize: '0.7rem',
-    color: '#b3b3b3',
-    borderRight: '1px solid #2a2a2a',
-    borderBottom: '1px solid #2a2a2a'
-  },
-  guideRows: {
-    display: 'flex',
-    flexDirection: 'column'
-  },
-  guideRow: {
-    display: 'grid',
-    gridTemplateColumns: '160px 1fr',
-    borderBottom: '1px solid #2a2a2a',
-    minHeight: '60px'
-  },
-  guideChannelCell: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.75rem',
-    padding: '0.5rem',
-    background: '#141414',
-    borderRight: '1px solid #2a2a2a'
-  },
-  guideChannelLogo: {
-    width: '40px',
-    height: '24px',
-    objectFit: 'contain'
-  },
-  guideChannelName: {
-    fontSize: '0.85rem',
-    fontWeight: '500',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  guideProgramsCell: {
-    position: 'relative',
-    height: '60px'
-  },
-  guideProgram: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    background: '#2a2a2a',
-    borderRadius: '4px',
-    margin: '2px 1px',
-    padding: '0.25rem 0.5rem',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    transition: 'background 0.2s',
-    overflow: 'hidden',
-    border: '1px solid #333'
-  },
-  guideProgramLive: {
-    background: '#e50914',
-    border: '1px solid #ff4444',
-    boxShadow: '0 0 8px rgba(229, 9, 20, 0.5)'
-  },
-  guideProgramTime: {
-    fontSize: '0.65rem',
-    color: '#b3b3b3',
-    marginBottom: '0.125rem'
-  },
-  guideProgramTitle: {
-    fontSize: '0.75rem',
-    fontWeight: '500',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  overlay: {
-    position: 'fixed',
-    inset: 0,
-    background: 'rgba(0,0,0,0.9)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1000,
-    padding: '1rem'
-  },
-  playerPanel: {
-    background: '#141414',
-    borderRadius: '12px',
-    overflow: 'hidden',
-    maxWidth: '900px',
-    width: '100%',
-    maxHeight: '90vh',
-    display: 'flex',
-    flexDirection: 'column',
-    border: '1px solid #2a2a2a'
-  },
-  playerHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '1rem 1.5rem',
-    borderBottom: '1px solid #2a2a2a'
-  },
-  playerChannelLogo: {
-    width: '48px',
-    height: '32px',
-    objectFit: 'contain',
-    marginRight: '1rem'
-  },
-  playerChannelName: {
-    margin: 0,
-    fontSize: '1.1rem'
-  },
-  playerProgram: {
-    margin: 0,
-    color: '#b3b3b3',
-    fontSize: '0.9rem'
-  },
-  closeBtn: {
-    background: 'transparent',
-    border: 'none',
-    color: '#b3b3b3',
-    fontSize: '1.5rem',
-    cursor: 'pointer',
-    padding: '0.25rem'
-  },
-  playerVideo: {
-    flex: 1,
-    minHeight: '300px',
-    background: '#000'
-  },
-  videoPlaceholder: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: '100%',
-    color: '#b3b3b3',
-    fontSize: '1.25rem'
-  },
-  playerControls: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '1.5rem',
-    padding: '1.5rem',
-    borderTop: '1px solid #2a2a2a'
-  },
-  controlBtn: {
-    background: '#2a2a2a',
-    border: 'none',
-    color: '#fff',
-    width: '48px',
-    height: '48px',
-    borderRadius: '50%',
-    fontSize: '1.25rem',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  playBtn: {
-    background: '#e50914',
-    width: '56px',
-    height: '56px',
-    fontSize: '1.5rem'
-  },
-  volumeControl: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.5rem'
-  },
-  volumeSlider: {
-    width: '100px',
-    accentColor: '#e50914'
-  },
-  channelLink: {
-    textDecoration: 'none',
-    color: 'inherit',
-    display: 'block'
-  },
-  guideProgramLink: {
-    textDecoration: 'none',
-    color: 'inherit',
-    display: 'block',
-    height: '100%'
+    );
   }
-};
+
+  return (
+    <div className="live-guide-shell">
+      <div className="live-guide-scroll" ref={scrollRef}>
+        <div className="live-guide-inner">
+          <div className="live-guide-head">
+            <div className="live-guide-channel-head">Canal</div>
+            <div className="live-guide-times">
+              {timeSlots.map((slot) => (
+                <div key={slot.getTime()} className="live-guide-time">
+                  {formatTime(slot.getTime())}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div role="list">
+            {channelsWithPrograms.map(({ channel, programs }) => (
+              <div key={channel.id} className="live-guide-row" role="listitem">
+                <div className="live-guide-channel">
+                  <ChannelLogoImage
+                    src={channel.logo}
+                    alt={channel.name}
+                    className="live-guide-logo"
+                    placeholder="LIVE"
+                    style={{ width: 48, height: 30, padding: 2 }}
+                  />
+                  <span className="live-guide-name">{channel.name}</span>
+                </div>
+
+                <div className="live-guide-timeline">
+                  {programs.map((program) => {
+                    const start = Math.max(program.start, dayStart.getTime());
+                    const end = Math.min(program.end, dayEnd.getTime());
+                    const left = ((start - dayStart.getTime()) / daySpan) * 100;
+                    const width = ((end - start) / daySpan) * 100;
+                    const isLive = program.start <= now && program.end > now;
+
+                    return (
+                      <Link
+                        to={`/player/live/${channel.id}`}
+                        key={program.id}
+                        className={`live-guide-program${isLive ? ' is-live' : ''}`}
+                        style={{ left: `${left}%`, width: `${width}%` }}
+                        title={program.title}
+                      >
+                        <span className="live-guide-program-time">
+                          {formatTime(program.start)}
+                        </span>
+                        <span className="live-guide-program-title">{program.title}</span>
+                      </Link>
+                    );
+                  })}
+
+                  {nowPercent > 0 && nowPercent < 100 && (
+                    <div
+                      className="live-guide-now"
+                      style={{ left: `${nowPercent}%` }}
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const formatTime = (ts: number) =>
+  new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
 export default LiveTVPage;

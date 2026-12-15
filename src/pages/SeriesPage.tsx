@@ -1,45 +1,126 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { createXtreamSync } from '../services/xtream/sync';
-import { UIContentItem } from '../models';
+import { PlaybackProgress, UIContentItem } from '../models';
+import { MediaCard } from '../components/catalog/MediaCard';
 import { PosterImage } from '../components/ui/Image';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  ClockIcon,
+  FilterIcon,
+  GridIcon,
+  ListIcon,
+  PlayIcon,
+  SearchIcon,
+  SeriesIcon,
+  StarIcon,
+} from '../components/ui/Icons';
+import '../styles/catalog.css';
+
+type SortOption = 'added' | 'name' | 'year' | 'rating';
+
+const NEW_BADGE_WINDOW = 1000 * 60 * 60 * 24 * 21;
+const PAGE_SIZE = 120;
+
+function isNewItem(item: UIContentItem): boolean {
+  if (!item.createdAt) return false;
+  return Date.now() - item.createdAt < NEW_BADGE_WINDOW;
+}
+
+function formatDuration(seconds?: number): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const totalMinutes = Math.round(seconds / 60);
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${minutes} min`;
+}
+
+function episodeDuration(seconds?: number): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
+  return `${Math.round(seconds / 60)} min`;
+}
+
+function formatAirDate(timestamp?: number): string {
+  if (!timestamp) return '';
+  try {
+    return new Date(timestamp).toLocaleDateString('es-ES', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function getSeason(episode: UIContentItem): number {
+  return (episode as any).seasonNumber ?? (episode as any).season ?? 1;
+}
+
+function seriesPath(series: UIContentItem): string {
+  return `/series?open=${encodeURIComponent(series.id)}`;
+}
+
+function buildGridMeta(series: UIContentItem): string {
+  const parts: string[] = [];
+  if (series.year) parts.push(String(series.year));
+  if (series.seasonCount) parts.push(`${series.seasonCount} temp.`);
+  if (series.episodeCount) parts.push(`${series.episodeCount} eps`);
+  if (parts.length < 2 && series.genres?.[0]) parts.push(series.genres[0]);
+  return parts.join(' · ');
+}
+
+function buildListMeta(series: UIContentItem): string {
+  const parts: string[] = [];
+  if (series.year) parts.push(String(series.year));
+  if (series.genres?.length) parts.push(series.genres.slice(0, 2).join(', '));
+  if (series.seasonCount) parts.push(`${series.seasonCount} temporadas`);
+  else if (series.episodeCount) parts.push(`${series.episodeCount} episodios`);
+  return parts.join(' · ');
+}
 
 export function SeriesPage() {
   const [series, setSeries] = useState<UIContentItem[]>([]);
-  const [filteredSeries, setFilteredSeries] = useState<UIContentItem[]>([]);
-  const [genres, setGenres] = useState<string[]>([]);
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'name' | 'year' | 'rating'>('name');
+  const [sortBy, setSortBy] = useState<SortOption>('added');
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedSeries, setSelectedSeries] = useState<UIContentItem | null>(null);
   const [episodes, setEpisodes] = useState<UIContentItem[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
-  const [visibleCount, setVisibleCount] = useState(120);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [autoOpened, setAutoOpened] = useState(false);
+  const [openedSeriesId, setOpenedSeriesId] = useState<string | null>(null);
+  const [progressByContent, setProgressByContent] = useState<Record<string, PlaybackProgress>>({});
 
   useEffect(() => {
-    loadSeries();
-  }, []);
+    let cancelled = false;
 
-  const loadSeries = async () => {
-    try {
-      const contentData = await storage.content.getAll({ type: ['series'], pageSize: 5000 });
-      setSeries(contentData.items);
-      
-      const allGenres = new Set<string>();
-      contentData.items.forEach(item => item.genres?.forEach(g => allGenres.add(g)));
-      setGenres(Array.from(allGenres).sort());
-    } catch (err) {
-      console.error('Error loading series:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    const loadSeries = async () => {
+      try {
+        const contentData = await storage.content.getAll({ type: ['series'], pageSize: 5000 });
+        if (!cancelled) setSeries(contentData.items as UIContentItem[]);
+      } catch (err) {
+        console.error('Error loading series:', err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    loadSeries();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadEpisodes = async (seriesId: string, providerId?: string) => {
     setEpisodesLoading(true);
@@ -64,11 +145,18 @@ export function SeriesPage() {
         }
       }
 
-      const seriesEpisodes = contentData.items;
+      const seriesEpisodes = contentData.items as UIContentItem[];
       setEpisodes(seriesEpisodes);
 
-      const seasons = [...new Set(seriesEpisodes.map(e => (e as any).seasonNumber ?? (e as any).season ?? 1))].sort((a,b) => a-b);
-      setSelectedSeason(seasons[0] || 1);
+      const seasonNumbers = [...new Set(seriesEpisodes.map(getSeason))].sort((a, b) => a - b);
+      setSelectedSeason(seasonNumbers[0] || 1);
+
+      const progressEntries = (await storage.progress.getAll()) as PlaybackProgress[];
+      const progressMap: Record<string, PlaybackProgress> = {};
+      progressEntries.forEach((entry) => {
+        progressMap[entry.contentId] = entry;
+      });
+      setProgressByContent(progressMap);
     } catch (err) {
       console.error('Error loading episodes:', err);
     } finally {
@@ -76,52 +164,80 @@ export function SeriesPage() {
     }
   };
 
-  // Deep link from Home: /series?open=<series id> opens the series detail.
+  // Deep link from Home or a series card: /series?open=<series id>
   useEffect(() => {
     const openId = searchParams.get('open');
-    if (!openId || autoOpened || series.length === 0) return;
 
-    setAutoOpened(true);
-    const match = series.find(s => s.id === openId);
+    if (!openId) {
+      if (selectedSeries) {
+        setSelectedSeries(null);
+        setEpisodes([]);
+      }
+      if (openedSeriesId) setOpenedSeriesId(null);
+      return;
+    }
+
+    if (series.length === 0 || openedSeriesId === openId) return;
+
+    const match = series.find((item) => item.id === openId);
+    setOpenedSeriesId(openId);
     if (match) {
       setSelectedSeries(match);
       loadEpisodes(match.id, match.providerId);
     }
-  }, [searchParams, series, autoOpened]);
+  }, [searchParams, series, openedSeriesId, selectedSeries]);
 
-  useEffect(() => {
+  const genres = useMemo(() => {
+    const all = new Set<string>();
+    series.forEach((item) => item.genres?.forEach((genre) => all.add(genre)));
+    return Array.from(all).sort((a, b) => a.localeCompare(b));
+  }, [series]);
+
+  const newCount = useMemo(() => series.filter(isNewItem).length, [series]);
+
+  const latestSeries = useMemo(() => {
+    return series.reduce<UIContentItem | null>((best, item) => {
+      if (!(item.poster || item.backdrop)) return best;
+      if (!best || (item.createdAt || 0) > (best.createdAt || 0)) return item;
+      return best;
+    }, null);
+  }, [series]);
+
+  const filteredSeries = useMemo(() => {
     let result = [...series];
 
     if (selectedGenre !== 'all') {
-      result = result.filter(s => s.genres?.includes(selectedGenre));
+      result = result.filter((item) => item.genres?.includes(selectedGenre));
     }
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(s => 
-        s.name.toLowerCase().includes(q) || 
-        s.description?.toLowerCase().includes(q)
+    if (searchQuery.trim()) {
+      const query = searchQuery.trim().toLowerCase();
+      result = result.filter(
+        (item) =>
+          item.name.toLowerCase().includes(query) ||
+          item.description?.toLowerCase().includes(query)
       );
     }
 
     result.sort((a, b) => {
+      if (sortBy === 'added') {
+        return (b.createdAt || 0) - (a.createdAt || 0) || a.name.localeCompare(b.name);
+      }
       if (sortBy === 'name') return a.name.localeCompare(b.name);
-      if (sortBy === 'year') return (b.year || 0) - (a.year || 0);
-      if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
-      return 0;
+      if (sortBy === 'year') return (b.year || 0) - (a.year || 0) || a.name.localeCompare(b.name);
+      return (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name);
     });
 
-    setFilteredSeries(result);
-    setVisibleCount(120);
+    return result;
   }, [series, selectedGenre, searchQuery, sortBy]);
 
-  const handleSeriesClick = (s: UIContentItem) => {
-    setSelectedSeries(s);
-    loadEpisodes(s.id, s.providerId);
-  };
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedGenre, searchQuery, sortBy]);
 
   const closeDetail = () => {
     setSelectedSeries(null);
     setEpisodes([]);
+    setOpenedSeriesId(null);
     if (searchParams.has('open')) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete('open');
@@ -129,657 +245,511 @@ export function SeriesPage() {
     }
   };
 
-  const seasonEpisodes = episodes.filter(e => ((e as any).seasonNumber ?? (e as any).season ?? 1) === selectedSeason);
-  const seasons = [...new Set(episodes.map(e => (e as any).seasonNumber ?? (e as any).season ?? 1))].sort((a,b) => a-b);
+  const resetFilters = () => {
+    setSelectedGenre('all');
+    setSearchQuery('');
+    setSortBy('added');
+  };
+
+  const seasons = useMemo(
+    () => [...new Set(episodes.map(getSeason))].sort((a, b) => a - b),
+    [episodes]
+  );
+  const seasonEpisodes = useMemo(
+    () => episodes.filter((episode) => getSeason(episode) === selectedSeason),
+    [episodes, selectedSeason]
+  );
+
+  const heroArt = latestSeries?.backdrop || latestSeries?.poster;
+  const visibleSeries = filteredSeries.slice(0, visibleCount);
+  const asideMeta = latestSeries
+    ? [
+        latestSeries.year,
+        latestSeries.seasonCount
+          ? `${latestSeries.seasonCount} ${
+              latestSeries.seasonCount === 1 ? 'temporada' : 'temporadas'
+            }`
+          : '',
+        latestSeries.genres?.[0],
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   if (loading) {
-    return <div style={styles.loading}>Cargando series...</div>;
+    return (
+      <div className="catalog-page">
+        <div className="catalog-skeleton">
+          <div className="skeleton catalog-skeleton-hero" />
+          <div className="skeleton catalog-skeleton-toolbar" />
+          <div className="catalog-skeleton-grid">
+            {Array.from({ length: 12 }).map((_, index) => (
+              <div className="skeleton catalog-skeleton-card" key={index} />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   }
 
-  return (
-    <div style={styles.container}>
-      {selectedSeries ? (
-        <SeriesDetail 
-          series={selectedSeries}
-          episodes={seasonEpisodes}
-          seasons={seasons}
-          selectedSeason={selectedSeason}
-          episodesLoading={episodesLoading}
-          onSeasonChange={setSelectedSeason}
-          onClose={closeDetail}
-        />
-      ) : (
-        <>
-          <header style={styles.header}>
-            <h1 style={styles.title}>Series</h1>
-            <div style={styles.filters}>
-              <select style={styles.select} value={selectedGenre} onChange={e => setSelectedGenre(e.target.value)}>
-                <option value="all">Todos los géneros</option>
-                {genres.map(g => <option key={g} value={g}>{g}</option>)}
-              </select>
-              <select style={styles.select} value={sortBy} onChange={e => setSortBy(e.target.value as any)}>
-                <option value="name">Nombre</option>
-                <option value="year">Año (nuevo primero)</option>
-                <option value="rating">Mejor valoradas</option>
-              </select>
-              <input
-                type="search"
-                style={styles.searchInput}
-                placeholder="Buscar series..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-              />
-              <div style={styles.viewToggle}>
-                <button 
-                  style={{ ...styles.viewBtn, ...(viewMode === 'grid' ? styles.viewBtnActive : {}) }}
-                  onClick={() => setViewMode('grid')}
-                >Cuadrícula</button>
-                <button 
-                  style={{ ...styles.viewBtn, ...(viewMode === 'list' ? styles.viewBtnActive : {}) }}
-                  onClick={() => setViewMode('list')}
-                >Lista</button>
-              </div>
-            </div>
-          </header>
-
-          {filteredSeries.length === 0 ? (
-            <div style={styles.emptyState}>
-              <h2>No se encontraron series</h2>
-              <p>Intenta cambiar los filtros o la búsqueda</p>
-            </div>
-          ) : (
-            <>
-              <div style={viewMode === 'grid' ? styles.grid : styles.list} role="list">
-                {filteredSeries.slice(0, visibleCount).map(s => (
-                  <SeriesCard key={s.id} series={s} mode={viewMode} onClick={handleSeriesClick} />
-                ))}
-              </div>
-              {visibleCount < filteredSeries.length && (
-                <div style={styles.loadMoreWrapper}>
-                  <button
-                    style={styles.loadMoreButton}
-                    onClick={() => setVisibleCount(c => c + 120)}
-                  >
-                    Cargar más ({filteredSeries.length - visibleCount} restantes)
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-function SeriesCard({ series, mode, onClick }: { series: UIContentItem; mode: 'grid' | 'list'; onClick: (s: UIContentItem) => void }) {
-  if (mode === 'list') {
+  if (selectedSeries) {
     return (
-      <div
-        style={{ ...styles.cardLink, cursor: 'pointer' }}
-        role="button"
-        tabIndex={0}
-        onClick={() => onClick(series)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick(series); }}
-      >
-        <article style={styles.listItem} role="listitem">
-          <div style={styles.listPosterWrapper}>
-            <PosterImage
-              src={series.poster}
-              alt={series.name}
-              style={styles.listPoster}
-              placeholder="SERIE"
-            />
+      <SeriesDetail
+        series={selectedSeries}
+        episodes={seasonEpisodes}
+        allEpisodesCount={episodes.length}
+        seasons={seasons}
+        selectedSeason={selectedSeason}
+        episodesLoading={episodesLoading}
+        progressByContent={progressByContent}
+        onSeasonChange={setSelectedSeason}
+        onClose={closeDetail}
+      />
+    );
+  }
+
+  if (series.length === 0) {
+    return (
+      <div className="catalog-page">
+        <div className="catalog-empty catalog-empty--page">
+          <div className="catalog-empty-icon">
+            <SeriesIcon size={30} />
           </div>
-          <div style={styles.listInfo}>
-            <h3 style={styles.listTitle}>{series.name}</h3>
-            <p style={styles.listMeta}>
-              {series.year && `${series.year} · `}
-              {series.genres?.slice(0, 3).join(', ') || 'Sin género'}
-              {series.seasonCount && ` · ${series.seasonCount} temporadas`}
-              {series.episodeCount && ` · ${series.episodeCount} episodios`}
-            </p>
-            {series.description && <p style={styles.listDescription}>{series.description}</p>}
-            <div style={styles.listRating}>
-              {series.rating && <span>★ {series.rating}/10</span>}
-            </div>
-          </div>
-        </article>
+          <h2>Tu catálogo de series está vacío</h2>
+          <p>Sincroniza tu proveedor para empezar a maratonear temporadas completas.</p>
+          <Link to="/providers" className="catalog-reset-btn">
+            Ir a proveedores
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div
-      style={{ ...styles.cardLink, cursor: 'pointer' }}
-      role="button"
-      tabIndex={0}
-      onClick={() => onClick(series)}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick(series); }}
-    >
-      <article style={styles.gridCard} role="listitem">
-        <div style={styles.gridPosterWrapper}>
-          <PosterImage
-            src={series.poster}
-            alt={series.name}
-            style={styles.gridPoster}
-            loading="lazy"
-            placeholder="SERIE"
-          />
-          
-          {series.rating && (
-            <span style={styles.ratingBadge}>★ {series.rating}</span>
+    <div className="catalog-page">
+      <section className="catalog-hero" aria-labelledby="series-title">
+        {heroArt && (
+          <div className="catalog-hero-art" style={{ backgroundImage: `url("${heroArt}")` }} />
+        )}
+
+        <div className="catalog-hero-inner">
+          <div className="catalog-hero-copy">
+            <span className="catalog-eyebrow">
+              <span className="catalog-eyebrow-dot" />
+              Tu catálogo
+            </span>
+            <h1 className="catalog-title" id="series-title">
+              Series
+            </h1>
+            <p className="catalog-subtitle">
+              Historias para maratonear, temporada tras temporada. Explora episodios y retoma
+              justo donde lo dejaste.
+            </p>
+            <div className="catalog-hero-stats">
+              <span className="catalog-hero-stat">
+                <strong>{series.length.toLocaleString('es-ES')}</strong> series
+              </span>
+              {genres.length > 0 && (
+                <span className="catalog-hero-stat">
+                  <strong>{genres.length}</strong> géneros
+                </span>
+              )}
+              {newCount > 0 && (
+                <span className="catalog-hero-stat catalog-hero-stat--accent">
+                  <strong>{newCount}</strong> novedades
+                </span>
+              )}
+            </div>
+          </div>
+
+          {latestSeries && (
+            <aside className="catalog-hero-aside" aria-label="Última serie agregada">
+              <p className="catalog-aside-label">
+                <span className="catalog-eyebrow-dot" />
+                Última incorporación
+              </p>
+              <Link
+                to={seriesPath(latestSeries)}
+                className="catalog-aside-card"
+                aria-label={`Ver episodios de ${latestSeries.name}`}
+              >
+                <div className="catalog-aside-poster">
+                  <PosterImage src={latestSeries.poster} alt="" loading="lazy" />
+                </div>
+                <div className="catalog-aside-info">
+                  <strong>{latestSeries.name}</strong>
+                  <span>{asideMeta}</span>
+                </div>
+                <span className="catalog-aside-play" aria-hidden="true">
+                  <PlayIcon size={14} />
+                </span>
+              </Link>
+            </aside>
           )}
         </div>
-        <div style={styles.gridInfo}>
-          <h3 style={styles.gridTitle}>{series.name}</h3>
-          <p style={styles.gridMeta}>
-            {series.year && `${series.year} · `}
-            {series.seasonCount ? `${series.seasonCount} temp.` : ''}
-            {series.episodeCount ? ` · ${series.episodeCount} eps` : ''}
-          </p>
+      </section>
+
+      <div className="catalog-body">
+        <div className="catalog-toolbar" role="search">
+          <div className="catalog-toolbar-main">
+            <label className="catalog-search">
+              <SearchIcon size={17} className="catalog-search-icon" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Buscar series, temporadas, géneros..."
+                aria-label="Buscar series"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="catalog-search-clear"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpiar búsqueda"
+                >
+                  <CloseIcon size={14} />
+                </button>
+              )}
+            </label>
+
+            <div className="catalog-view" role="group" aria-label="Modo de vista">
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'grid' ? ' is-active' : ''}`}
+                aria-label="Cuadrícula"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+              >
+                <GridIcon size={15} />
+                <span>Cuadrícula</span>
+              </button>
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'list' ? ' is-active' : ''}`}
+                aria-label="Lista"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+              >
+                <ListIcon size={15} />
+                <span>Lista</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="catalog-toolbar-filters">
+            <label className="catalog-select">
+              <ClockIcon size={14} className="catalog-select-icon" />
+              <select
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value as SortOption)}
+                aria-label="Ordenar series"
+              >
+                <option value="added">Recién agregadas</option>
+                <option value="name">Nombre (A-Z)</option>
+                <option value="year">Año (nuevo primero)</option>
+                <option value="rating">Mejor valoradas</option>
+              </select>
+              <ChevronDownIcon size={14} className="catalog-select-chevron" />
+            </label>
+
+            <span className="catalog-results" aria-live="polite">
+              <strong>{filteredSeries.length.toLocaleString('es-ES')}</strong> resultados
+            </span>
+          </div>
+
+          {genres.length > 0 && (
+            <div className="catalog-chips" role="group" aria-label="Filtrar por género">
+              <button
+                type="button"
+                className={`catalog-chip${selectedGenre === 'all' ? ' is-active' : ''}`}
+                aria-pressed={selectedGenre === 'all'}
+                onClick={() => setSelectedGenre('all')}
+              >
+                Todos
+              </button>
+              {genres.map((genre) => (
+                <button
+                  type="button"
+                  key={genre}
+                  className={`catalog-chip${selectedGenre === genre ? ' is-active' : ''}`}
+                  aria-pressed={selectedGenre === genre}
+                  onClick={() => setSelectedGenre(genre)}
+                >
+                  {genre}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      </article>
+
+        {filteredSeries.length === 0 ? (
+          <div className="catalog-empty">
+            <div className="catalog-empty-icon">
+              <SearchIcon size={28} />
+            </div>
+            <h2>No encontramos series con esos filtros</h2>
+            <p>Prueba con otra búsqueda, cambia el género o vuelve a ver todo el catálogo.</p>
+            <button type="button" className="catalog-reset-btn" onClick={resetFilters}>
+              Limpiar filtros
+            </button>
+          </div>
+        ) : (
+          <>
+            {viewMode === 'grid' ? (
+              <div className="catalog-grid">
+                {visibleSeries.map((item) => (
+                  <MediaCard
+                    key={item.id}
+                    item={item}
+                    to={seriesPath(item)}
+                    mode="grid"
+                    meta={buildGridMeta(item)}
+                    actionLabel="Ver episodios"
+                    isNew={isNewItem(item)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="catalog-list">
+                {visibleSeries.map((item) => (
+                  <MediaCard
+                    key={item.id}
+                    item={item}
+                    to={seriesPath(item)}
+                    mode="list"
+                    meta={buildListMeta(item)}
+                    actionLabel="Ver episodios"
+                    isNew={isNewItem(item)}
+                  />
+                ))}
+              </div>
+            )}
+
+            {visibleCount < filteredSeries.length && (
+              <div className="catalog-loadmore">
+                <button
+                  type="button"
+                  className="catalog-loadmore-btn"
+                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                >
+                  Cargar más series
+                  <ChevronDownIcon size={16} />
+                </button>
+                <span className="catalog-loadmore-hint">
+                  Quedan {(filteredSeries.length - visibleCount).toLocaleString('es-ES')} por
+                  descubrir
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
-function SeriesDetail({ 
-  series, 
-  episodes, 
-  seasons, 
-  selectedSeason, 
+function SeriesDetail({
+  series,
+  episodes,
+  allEpisodesCount,
+  seasons,
+  selectedSeason,
   episodesLoading,
-  onSeasonChange, 
-  onClose 
+  progressByContent,
+  onSeasonChange,
+  onClose,
 }: {
   series: UIContentItem;
   episodes: UIContentItem[];
+  allEpisodesCount: number;
   seasons: number[];
   selectedSeason: number;
   episodesLoading: boolean;
-  onSeasonChange: (s: number) => void;
+  progressByContent: Record<string, PlaybackProgress>;
+  onSeasonChange: (season: number) => void;
   onClose: () => void;
 }) {
+  const art = series.backdrop || series.poster;
+  const firstEpisode = episodes[0];
+  const totalSeasons = series.seasonCount || seasons.length;
+  const totalEpisodes = series.episodeCount || allEpisodesCount;
+  const hasRating = typeof series.rating === 'number' && series.rating > 0;
+
   return (
-    <div style={styles.detailContainer}>
-      <header style={styles.detailHeader}>
-        <button style={styles.backBtn} onClick={onClose}>← Volver</button>
-        <div style={styles.detailPosterWrapper}>
-          <PosterImage
-            src={series.poster}
-            alt={series.name}
-            style={styles.detailPoster}
-            placeholder="SERIE"
-          />
-        </div>
-        <div style={styles.detailInfo}>
-          <h1 style={styles.detailTitle}>{series.name}</h1>
-          <p style={styles.detailMeta}>
-            {series.year && `${series.year} · `}
-            {series.genres?.join(', ') || 'Sin género'}
-            {series.seasonCount && ` · ${series.seasonCount} temporadas`}
-            {series.episodeCount && ` · ${series.episodeCount} episodios`}
-          </p>
-          {series.description && <p style={styles.detailDescription}>{series.description}</p>}
-          <div style={styles.detailRating}>
-            {series.rating && <span>★ {series.rating}/10</span>}
+    <div className="catalog-page series-detail">
+      <section className="series-detail-hero" aria-labelledby="series-detail-title">
+        {art && <div className="series-detail-art" style={{ backgroundImage: `url("${art}")` }} />}
+
+        <button type="button" className="catalog-back series-detail-back" onClick={onClose}>
+          <ArrowLeftIcon size={15} />
+          Volver
+        </button>
+
+        <div className="series-detail-inner">
+          <div className="series-detail-poster">
+            <PosterImage src={series.poster} alt={series.name} loading="eager" />
+          </div>
+
+          <div className="series-detail-copy">
+            <span className="catalog-eyebrow">Serie</span>
+            <h1 className="series-detail-title" id="series-detail-title">
+              {series.name}
+            </h1>
+
+            <div className="catalog-meta-row">
+              {hasRating && (
+                <span className="catalog-meta-chip catalog-meta-chip--rating">
+                  <StarIcon size={12} filled />
+                  {series.rating!.toFixed(1)}
+                </span>
+              )}
+              {series.year && <span className="catalog-meta-chip">{series.year}</span>}
+              {totalSeasons > 0 && (
+                <span className="catalog-meta-chip">
+                  {totalSeasons} {totalSeasons === 1 ? 'temporada' : 'temporadas'}
+                </span>
+              )}
+              {totalEpisodes > 0 && (
+                <span className="catalog-meta-chip">{totalEpisodes} episodios</span>
+              )}
+              {series.genres?.slice(0, 3).map((genre) => (
+                <span className="catalog-meta-chip catalog-meta-chip--genre" key={genre}>
+                  {genre}
+                </span>
+              ))}
+            </div>
+
+            <p className="series-detail-desc">
+              {series.description || 'Sin descripción disponible por el momento.'}
+            </p>
+
+            <div className="series-detail-actions">
+              {firstEpisode && (
+                <Link
+                  to={`/player/${firstEpisode.type}/${firstEpisode.id}`}
+                  className="catalog-btn catalog-btn--primary"
+                >
+                  <PlayIcon size={16} />
+                  Reproducir T{selectedSeason} E{firstEpisode.episodeNumber ?? 1}
+                </Link>
+              )}
+              <button type="button" className="catalog-btn catalog-btn--ghost" onClick={onClose}>
+                <ArrowLeftIcon size={16} />
+                Volver a series
+              </button>
+            </div>
           </div>
         </div>
-      </header>
+      </section>
 
-      <div style={styles.seasonsBar}>
-        {seasons.map(s => (
-          <button
-            key={s}
-            style={{ 
-              ...styles.seasonBtn, 
-              ...(selectedSeason === s ? styles.seasonBtnActive : {}) 
-            }}
-            onClick={() => onSeasonChange(s)}
-          >
-            Temporada {s}
-          </button>
-        ))}
-      </div>
+      <div className="series-detail-body">
+        <div className="series-detail-body-head">
+          <h2 className="series-detail-heading">Episodios</h2>
+          <span className="series-detail-sub">
+            {episodesLoading
+              ? 'Cargando episodios...'
+              : `${episodes.length} ${episodes.length === 1 ? 'episodio' : 'episodios'} · Temporada ${selectedSeason}`}
+          </span>
+        </div>
 
-      <div style={styles.episodesList}>
+        {seasons.length > 0 && (
+          <div className="series-seasons" role="group" aria-label="Temporadas">
+            {seasons.map((season) => (
+              <button
+                type="button"
+                key={season}
+                className={`series-season${season === selectedSeason ? ' is-active' : ''}`}
+                aria-pressed={season === selectedSeason}
+                onClick={() => onSeasonChange(season)}
+              >
+                Temporada {season}
+              </button>
+            ))}
+          </div>
+        )}
+
         {episodesLoading ? (
-          <p style={styles.noEpisodes}>Cargando episodios...</p>
+          <div className="series-episodes">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div className="skeleton series-episode-skeleton" key={index} />
+            ))}
+          </div>
         ) : episodes.length === 0 ? (
-          <p style={styles.noEpisodes}>No hay episodios en esta temporada</p>
+          <p className="series-detail-empty">No hay episodios disponibles en esta temporada.</p>
         ) : (
-          episodes.map((ep, idx) => (
-            <EpisodeRow key={ep.id} episode={ep} number={idx + 1} />
-          ))
+          <div className="series-episodes">
+            {episodes.map((episode, index) => (
+              <EpisodeRow
+                key={episode.id}
+                episode={episode}
+                number={index + 1}
+                progress={progressByContent[episode.id]}
+              />
+            ))}
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-function EpisodeRow({ episode, number }: { episode: UIContentItem; number: number }) {
-  const progress = (episode as any).progress || 0;
-  const isWatched = progress >= 95;
-  const inProgress = progress > 0 && progress < 95;
-  const playerPath = `/player/${episode.type}/${episode.id}`;
+function EpisodeRow({
+  episode,
+  number,
+  progress,
+}: {
+  episode: UIContentItem;
+  number: number;
+  progress?: PlaybackProgress;
+}) {
+  const percentage =
+    progress && progress.duration > 0
+      ? Math.min(100, Math.max(0, (progress.position / progress.duration) * 100))
+      : 0;
+  const isWatched = percentage >= 95;
+  const inProgress = percentage > 0 && percentage < 95;
+  const episodeNumber = episode.episodeNumber ?? number;
+  const metaParts = [
+    `T${getSeason(episode)} E${episodeNumber}`,
+    formatAirDate(episode.airDate),
+  ].filter(Boolean);
 
   return (
-    <Link to={playerPath} style={styles.episodeLink}>
-      <article style={styles.episodeRow}>
-        <div style={styles.episodeNumber}>
-          {isWatched ? '✓' : inProgress ? `${Math.round(progress)}%` : number}
+    <Link
+      to={`/player/${episode.type}/${episode.id}`}
+      className="series-episode"
+      aria-label={`Reproducir ${episode.name}`}
+    >
+      <span className="series-episode-num" aria-hidden="true">
+        {isWatched ? <CheckIcon size={17} /> : String(episodeNumber).padStart(2, '0')}
+      </span>
+
+      <div className="series-episode-main">
+        <div className="series-episode-head">
+          <h3 className="series-episode-title">{episode.name}</h3>
+          <span className="series-episode-duration">
+            {isWatched ? 'Visto' : inProgress ? `${Math.round(percentage)}%` : episodeDuration(episode.duration)}
+          </span>
         </div>
-        <div style={styles.episodeInfo}>
-          <h4 style={styles.episodeTitle}>{episode.name}</h4>
-          <p style={styles.episodeMeta}>
-            {episode.duration && `${Math.floor(episode.duration / 60)} min · `}
-            {episode.airDate && new Date(episode.airDate).toLocaleDateString('es-ES') }
-          </p>
-        </div>
+
+        <p className="series-episode-meta">{metaParts.join(' · ')}</p>
+
         {inProgress && (
-          <div style={styles.episodeProgress}>
-            <div style={{ ...styles.progressFill, width: `${progress}%` }} />
-          </div>
+          <>
+            <span className="series-episode-status">Continuar viendo</span>
+            <div className="series-episode-progress" aria-hidden="true">
+              <span style={{ width: `${percentage}%` }} />
+            </div>
+          </>
         )}
-        <span style={styles.playEpisodeBtn}>
-          {inProgress ? 'Continuar' : 'Play'}
-        </span>
-      </article>
+      </div>
+
+      <span className="series-episode-play" aria-hidden="true">
+        <PlayIcon size={15} />
+      </span>
     </Link>
   );
 }
-
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    padding: '1.5rem',
-    maxWidth: '1400px',
-    margin: '0 auto',
-    background: '#000',
-    color: '#fff',
-    minHeight: '100vh'
-  },
-  loading: {
-    padding: '3rem',
-    textAlign: 'center',
-    color: '#b3b3b3'
-  },
-  header: {
-    marginBottom: '1.5rem'
-  },
-  title: {
-    fontSize: '1.75rem',
-    fontWeight: '700',
-    margin: '0 0 1rem'
-  },
-  filters: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '0.75rem',
-    alignItems: 'center'
-  },
-  select: {
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    padding: '0.5rem 1rem',
-    color: '#fff',
-    fontSize: '0.9rem',
-    minWidth: '160px'
-  },
-  searchInput: {
-    flex: 1,
-    minWidth: '200px',
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    padding: '0.5rem 1rem',
-    color: '#fff',
-    fontSize: '0.9rem'
-  },
-  viewToggle: {
-    display: 'flex',
-    background: '#1e1e1e',
-    borderRadius: '6px',
-    padding: '0.25rem'
-  },
-  viewBtn: {
-    padding: '0.5rem 1rem',
-    background: 'transparent',
-    border: 'none',
-    color: '#b3b3b3',
-    borderRadius: '4px',
-    cursor: 'pointer',
-    fontSize: '0.85rem'
-  },
-  viewBtnActive: {
-    background: '#e50914',
-    color: '#fff'
-  },
-  emptyState: {
-    textAlign: 'center',
-    padding: '4rem',
-    color: '#b3b3b3'
-  },
-  loadMoreWrapper: {
-    display: 'flex',
-    justifyContent: 'center',
-    padding: '2rem 0'
-  },
-  loadMoreButton: {
-    padding: '0.75rem 1.75rem',
-    background: '#1f1f1f',
-    color: '#fff',
-    border: '1px solid #333',
-    borderRadius: '6px',
-    fontSize: '0.95rem',
-    cursor: 'pointer'
-  },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-    gap: '1.25rem'
-  },
-  list: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.75rem'
-  },
-  gridCard: {
-    background: '#141414',
-    borderRadius: '8px',
-    overflow: 'hidden',
-    border: '1px solid #2a2a2a',
-    transition: 'transform 0.2s, border-color 0.2s',
-    cursor: 'pointer'
-  },
-  gridPosterWrapper: {
-    position: 'relative',
-    aspectRatio: '2/3',
-    background: '#1e1e1e',
-    overflow: 'hidden'
-  },
-  gridPoster: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover',
-    transition: 'transform 0.3s'
-  },
-  gridPosterPlaceholder: {
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '3rem'
-  },
-  ratingBadge: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    background: 'rgba(0,0,0,0.8)',
-    color: '#ffd700',
-    padding: '0.25rem 0.5rem',
-    borderRadius: '4px',
-    fontSize: '0.75rem',
-    fontWeight: '600'
-  },
-  gridInfo: {
-    padding: '0.75rem'
-  },
-  gridTitle: {
-    fontSize: '0.875rem',
-    fontWeight: '500',
-    margin: '0 0 0.25rem',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  gridMeta: {
-    fontSize: '0.75rem',
-    color: '#b3b3b3',
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  listItem: {
-    display: 'flex',
-    gap: '1rem',
-    background: '#141414',
-    borderRadius: '8px',
-    overflow: 'hidden',
-    border: '1px solid #2a2a2a',
-    padding: '0.75rem',
-    cursor: 'pointer',
-    transition: 'border-color 0.2s'
-  },
-  listPosterWrapper: {
-    flexShrink: 0,
-    width: '120px',
-    aspectRatio: '2/3',
-    borderRadius: '6px',
-    overflow: 'hidden',
-    background: '#1e1e1e'
-  },
-  listPoster: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover'
-  },
-  listPosterPlaceholder: {
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '2.5rem'
-  },
-  listInfo: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    minWidth: 0,
-    padding: '0.5rem 0'
-  },
-  listTitle: {
-    fontSize: '1.1rem',
-    fontWeight: '600',
-    margin: '0 0 0.5rem'
-  },
-  listMeta: {
-    fontSize: '0.9rem',
-    color: '#b3b3b3',
-    margin: '0 0 0.5rem'
-  },
-  listDescription: {
-    fontSize: '0.875rem',
-    color: '#e5e5e5',
-    margin: '0 0 0.5rem',
-    display: '-webkit-box',
-    WebkitLineClamp: 2,
-    WebkitBoxOrient: 'vertical',
-    overflow: 'hidden'
-  },
-  listRating: {
-    display: 'flex',
-    gap: '1rem',
-    fontSize: '0.875rem',
-    color: '#b3b3b3'
-  },
-  detailContainer: {
-    maxWidth: '1200px',
-    margin: '0 auto'
-  },
-  detailHeader: {
-    display: 'flex',
-    gap: '2rem',
-    marginBottom: '2rem',
-    flexWrap: 'wrap',
-    alignItems: 'flex-start'
-  },
-  backBtn: {
-    alignSelf: 'flex-start',
-    background: 'transparent',
-    border: '1px solid #333',
-    color: '#b3b3b3',
-    padding: '0.5rem 1rem',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '0.9rem',
-    marginBottom: '1rem'
-  },
-  detailPosterWrapper: {
-    flexShrink: 0,
-    width: '240px',
-    aspectRatio: '2/3',
-    borderRadius: '12px',
-    overflow: 'hidden',
-    background: '#1e1e1e',
-    boxShadow: '0 8px 24px rgba(0,0,0,0.4)'
-  },
-  detailPoster: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover'
-  },
-  detailPosterPlaceholder: {
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '5rem'
-  },
-  detailInfo: {
-    flex: 1,
-    minWidth: 300
-  },
-  detailTitle: {
-    fontSize: '2.5rem',
-    fontWeight: '700',
-    margin: '0 0 1rem',
-    lineHeight: 1.2
-  },
-  detailMeta: {
-    fontSize: '1.1rem',
-    color: '#b3b3b3',
-    margin: '0 0 1rem'
-  },
-  detailDescription: {
-    fontSize: '1rem',
-    color: '#e5e5e5',
-    lineHeight: 1.6,
-    margin: '0 0 1.5rem',
-    maxWidth: '600px'
-  },
-  detailRating: {
-    fontSize: '1.25rem',
-    color: '#ffd700'
-  },
-  seasonsBar: {
-    display: 'flex',
-    gap: '0.75rem',
-    marginBottom: '1.5rem',
-    flexWrap: 'wrap'
-  },
-  seasonBtn: {
-    padding: '0.5rem 1.25rem',
-    background: '#1e1e1e',
-    border: '1px solid #333',
-    borderRadius: '20px',
-    color: '#b3b3b3',
-    cursor: 'pointer',
-    fontSize: '0.9rem',
-    transition: 'all 0.2s'
-  },
-  seasonBtnActive: {
-    background: '#e50914',
-    border: '1px solid #e50914',
-    color: '#fff'
-  },
-  episodesList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.5rem'
-  },
-  noEpisodes: {
-    textAlign: 'center',
-    padding: '3rem',
-    color: '#b3b3b3'
-  },
-  episodeRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '1rem',
-    padding: '0.75rem 1rem',
-    background: '#141414',
-    borderRadius: '8px',
-    border: '1px solid #2a2a2a',
-    cursor: 'pointer',
-    transition: 'border-color 0.2s'
-  },
-  episodeNumber: {
-    width: '48px',
-    height: '48px',
-    borderRadius: '8px',
-    background: '#1e1e1e',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontWeight: '600',
-    fontSize: '0.9rem',
-    color: '#b3b3b3'
-  },
-  episodeInfo: {
-    flex: 1,
-    minWidth: 0
-  },
-  episodeTitle: {
-    margin: '0 0 0.25rem',
-    fontSize: '1rem',
-    fontWeight: '500',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  episodeMeta: {
-    margin: 0,
-    fontSize: '0.85rem',
-    color: '#b3b3b3'
-  },
-  episodeProgress: {
-    width: '120px',
-    height: '4px',
-    background: '#2a2a2a',
-    borderRadius: '2px',
-    overflow: 'hidden'
-  },
-  progressFill: {
-    height: '100%',
-    background: '#e50914',
-    borderRadius: '2px'
-  },
-  playEpisodeBtn: {
-    padding: '0.5rem 1rem',
-    background: '#e50914',
-    border: 'none',
-    borderRadius: '4px',
-    color: '#fff',
-    fontWeight: '600',
-    fontSize: '0.9rem'
-  },
-  cardLink: {
-    textDecoration: 'none',
-    color: 'inherit',
-    flexShrink: 0
-  },
-  episodeLink: {
-    textDecoration: 'none',
-    color: 'inherit',
-    display: 'block'
-  }
-};
 
 export default SeriesPage;
