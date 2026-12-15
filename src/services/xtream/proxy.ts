@@ -32,6 +32,15 @@ export function proxyMediaUrl(url: string): string {
   return buildProxyUrl(MEDIA_PROXY, url);
 }
 
+/**
+ * Proxies a media URL through the worker even on HTTP pages.
+ * Used as a retry when a direct request is blocked (CORS) or redirects fail.
+ */
+export function proxyMediaUrlFallback(url: string): string | null {
+  if (!isHttpUrl(url) || !MEDIA_PROXY) return null;
+  return buildProxyUrl(MEDIA_PROXY, url);
+}
+
 /** fetch() with a timeout that also works on older iOS Safari versions. */
 export function fetchWithTimeout(
   input: RequestInfo | URL,

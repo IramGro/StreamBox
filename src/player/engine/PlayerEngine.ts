@@ -18,7 +18,7 @@ import type {
   XtreamAudioTrack,
   XtreamSubtitleTrack
 } from '../../models';
-import { fetchWithTimeout, proxyMediaUrl } from '../../services/xtream/proxy';
+import { fetchWithTimeout, proxyMediaUrl, proxyMediaUrlFallback } from '../../services/xtream/proxy';
 
 type HlsJsInstance = any;
 
@@ -27,26 +27,35 @@ type HlsJsInstance = any;
 // IPTV Smarters reads these from the MKV container locally via VLC;
 // we read the MKV header from the server via HTTP Range requests.
 
+function vintLength(first: number): number {
+  // 1xxxxxxx = 1 byte ... 00000001 = 8 bytes
+  for (let i = 7; i > 0; i--) {
+    if ((first & (1 << i)) !== 0) return 8 - i;
+  }
+  return 8;
+}
+
 function readVint(buf: Uint8Array, offset: number): [number, number] {
   const first = buf[offset];
-  let length = 1;
-  for (let i = 7; i > 0; i--) {
-    if ((first & (1 << i)) !== 0) { length = 8 - i; break; }
-  }
+  const length = vintLength(first);
   let id = 0;
-  for (let i = 0; i < length; i++) id = (id << 8) | buf[offset + i];
+  for (let i = 0; i < length; i++) id = id * 256 + buf[offset + i];
   return [id, length];
 }
 
 function readSize(buf: Uint8Array, offset: number): [number | null, number] {
   const first = buf[offset];
-  let length = 1;
-  for (let i = 7; i > 0; i--) {
-    if ((first & (1 << i)) !== 0) { length = 8 - i; break; }
+  const length = vintLength(first);
+  // Unknown size = every value bit set (e.g. 0xFF or 0x01FFFFFFFFFFFFFF).
+  const marker = 0x80 >> (length - 1);
+  let allOnes = (first & (marker - 1)) === marker - 1;
+  for (let i = 1; i < length && allOnes; i++) {
+    if (buf[offset + i] !== 0xff) allOnes = false;
   }
-  if (length > 1 && first === 0xff) return [null, length];
-  let size = first & (0xff >> length);
-  for (let i = 1; i < length; i++) size = (size << 8) | buf[offset + i];
+  if (allOnes) return [null, length];
+
+  let size = first & (marker - 1);
+  for (let i = 1; i < length; i++) size = size * 256 + buf[offset + i];
   return [size, length];
 }
 
@@ -104,14 +113,24 @@ async function fetchMkvTracksFromHeader(url: string): Promise<{ audio: XtreamAud
 
   // On HTTPS the MKV URL must go through the Cloudflare Worker.
   const proxyUrl = proxyMediaUrl(url);
+  const rangeHeaders = { Range: `bytes=0-${MAX_HEADER - 1}` };
+
+  async function readHeader(target: string): Promise<Uint8Array> {
+    const res = await fetchWithTimeout(target, { headers: rangeHeaders }, 20000);
+    if (!res.ok && res.status !== 206) throw new Error('HTTP ' + res.status);
+    return new Uint8Array(await res.arrayBuffer());
+  }
 
   try {
-    const res = await fetchWithTimeout(proxyUrl, {
-      headers: { Range: `bytes=0-${MAX_HEADER - 1}` },
-    }, 20000);
-    if (!res.ok && res.status !== 206) throw new Error('HTTP ' + res.status);
-    const ab = await res.arrayBuffer();
-    buf = new Uint8Array(ab);
+    try {
+      buf = await readHeader(proxyUrl);
+    } catch (directErr) {
+      // Direct request blocked (CORS, redirect, bare-IP): retry via the worker.
+      const fallback = proxyMediaUrlFallback(url);
+      if (!fallback) throw directErr;
+      console.warn('MKV header direct fetch failed, retrying via proxy:', directErr);
+      buf = await readHeader(fallback);
+    }
   } catch (err) {
     console.warn('MKV header fetch failed:', err);
     return { audio: [], subtitles: [] };
@@ -134,7 +153,8 @@ async function fetchMkvTracksFromHeader(url: string): Promise<{ audio: XtreamAud
         disposition: { default: audio.length === 0 ? 1 : 0 },
         tags: { language: t.language || 'und', handler_name: t.name || '' },
       });
-    } else if (type === 3) {
+    } else if (type === 17 || type === 3) {
+      // Matroska subtitle tracks use TrackType 17 (0x11); 3 is legacy/complex.
       subtitles.push({
         index: t.number ?? subtitles.length + 1,
         codecName: t.codec || 'unknown',
@@ -481,8 +501,10 @@ export class HlsJsEngine implements IPlayerEngine {
           this.hls?.on(Events.MANIFEST_PARSED, onLoad);
           this.hls?.on(Events.ERROR, onError);
         });
-      } else if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
-        // Native HLS (Safari, iOS, some Android)
+      } else if (isHLS && this.video.canPlayType('application/vnd.apple.mpegurl')) {
+        // Native HLS (Safari, iOS, some Android).
+        // Only for actual HLS sources: Edge/Safari also report HLS support for
+        // MKV/MP4 URLs, and that used to skip the MKV track parser below.
         this.video.src = proxyMediaUrl(url);
         await this.video.load();
         // Apply API tracks for native HLS
