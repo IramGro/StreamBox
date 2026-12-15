@@ -6,6 +6,7 @@ import { storage } from '../services/storage';
 import { Player } from '../player/Player';
 import { UIContentItem, ContentType } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
+import { fetchWithTimeout, proxyXtreamUrl } from '../services/xtream/proxy';
 
 interface EpisodeProgress {
   id: string;
@@ -68,98 +69,97 @@ export function PlayerPage() {
 
       setContent(item);
 
-      // Fetch detailed track metadata (audio/subtitle) from Xtream API if not already stored
+      // Fetch detailed track metadata (audio/subtitle) from the Xtream API.
+      // This is best-effort: any failure here must never block playback.
       const xtreamId = item.metadata?.xtreamId;
       const xtreamSeriesId = item.metadata?.xtreamSeriesId;
 
-      async function fetchMovieTracks() {
+      const applyTrackMetadata = async (info: any) => {
+        const infoData = info?.info || {};
+        const audioTracks = Array.isArray(infoData.audio) ? infoData.audio : infoData.audio ? [infoData.audio] : [];
+        const subtitleTracks = Array.isArray(infoData.subtitle) ? infoData.subtitle : infoData.subtitle ? [infoData.subtitle] : [];
+        if (!audioTracks.length && !subtitleTracks.length) return;
+
+        const updatedContent = {
+          ...item,
+          metadata: {
+            ...item.metadata,
+            audioTracks: audioTracks.length ? audioTracks : undefined,
+            subtitleTracks: subtitleTracks.length ? subtitleTracks : undefined,
+          },
+        };
+        await storage.content.save(updatedContent);
+        setContent(updatedContent);
+      };
+
+      const fetchTrackMetadata = async (actionUrl: string) => {
+        try {
+          const infoRes = await fetchWithTimeout(proxyXtreamUrl(actionUrl), {}, 12000);
+          if (!infoRes.ok) return;
+          await applyTrackMetadata(await infoRes.json());
+        } catch (err) {
+          console.warn('Track metadata unavailable (non-fatal):', err);
+        }
+      };
+
+      const buildApiUrl = async (action: 'get_vod_info' | 'get_series_info', actionId: string) => {
         const provider = await storage.providers.getById(item.providerId);
-        if (!provider) return;
+        if (!provider) return null;
         const base = provider.config.baseUrl || provider.config.url || '';
         const baseUrl = /:\d+$/.test(base) ? base : `${base}:8080`;
-        const infoRes = await fetch(
-          `${baseUrl}/player_api.php?username=${encodeURIComponent(provider.config.username || '')}&password=${encodeURIComponent(provider.config.password || '')}&action=get_vod_info&vod_id=${encodeURIComponent(String(xtreamId))}`,
-          { signal: AbortSignal.timeout(15000) }
-        );
-        if (infoRes.ok) {
-          const info = await infoRes.json();
-          const infoData = info.info || {};
-          const audioTracks = Array.isArray(infoData.audio) ? infoData.audio : infoData.audio ? [infoData.audio] : [];
-          const subtitleTracks = Array.isArray(infoData.subtitle) ? infoData.subtitle : infoData.subtitle ? [infoData.subtitle] : [];
-          if (audioTracks.length || subtitleTracks.length) {
-            const updatedContent = {
-              ...item,
-              metadata: {
-                ...item.metadata,
-                audioTracks: audioTracks.length ? audioTracks : undefined,
-                subtitleTracks: subtitleTracks.length ? subtitleTracks : undefined,
-              },
-            };
-            await storage.content.save(updatedContent);
-            setContent(updatedContent);
-          }
+        const idParam = action === 'get_vod_info' ? 'vod_id' : 'series_id';
+        return `${baseUrl}/player_api.php?username=${encodeURIComponent(provider.config.username || '')}&password=${encodeURIComponent(provider.config.password || '')}&action=${action}&${idParam}=${encodeURIComponent(actionId)}`;
+      };
+
+      try {
+        if (contentType === 'movie' && xtreamId) {
+          const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
+          if (apiUrl) await fetchTrackMetadata(apiUrl);
+        } else if (contentType === 'episode' && xtreamSeriesId) {
+          const apiUrl = await buildApiUrl('get_series_info', String(xtreamSeriesId));
+          if (apiUrl) await fetchTrackMetadata(apiUrl);
+        } else if (xtreamId) {
+          const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
+          if (apiUrl) await fetchTrackMetadata(apiUrl);
         }
+      } catch (err) {
+        console.warn('Track metadata lookup skipped (non-fatal):', err);
       }
 
-      async function fetchSeriesTracks() {
-        const provider = await storage.providers.getById(item.providerId);
-        if (!provider) return;
-        const base = provider.config.baseUrl || provider.config.url || '';
-        const baseUrl = /:\d+$/.test(base) ? base : `${base}:8080`;
-        const infoRes = await fetch(
-          `${baseUrl}/player_api.php?username=${encodeURIComponent(provider.config.username || '')}&password=${encodeURIComponent(provider.config.password || '')}&action=get_series_info&series_id=${encodeURIComponent(String(xtreamSeriesId))}`,
-          { signal: AbortSignal.timeout(15000) }
-        );
-        if (infoRes.ok) {
-          const info = await infoRes.json();
-          const infoData = info.info || {};
-          const audioTracks = Array.isArray(infoData.audio) ? infoData.audio : infoData.audio ? [infoData.audio] : [];
-          const subtitleTracks = Array.isArray(infoData.subtitle) ? infoData.subtitle : infoData.subtitle ? [infoData.subtitle] : [];
-          if (audioTracks.length || subtitleTracks.length) {
-            const updatedContent = {
-              ...item,
-              metadata: {
-                ...item.metadata,
-                audioTracks: audioTracks.length ? audioTracks : undefined,
-                subtitleTracks: subtitleTracks.length ? subtitleTracks : undefined,
-              },
-            };
-            await storage.content.save(updatedContent);
-            setContent(updatedContent);
-          }
+      // Load progress (non-critical)
+      try {
+        const progressData = await storage.progress.get(id);
+        if (progressData) {
+          setProgress(progressData);
         }
+      } catch (err) {
+        console.warn('Could not load progress (non-fatal):', err);
       }
 
-      if (contentType === 'movie' && xtreamId) {
-        await fetchMovieTracks();
-      } else if (contentType === 'episode' && xtreamSeriesId) {
-        await fetchSeriesTracks();
-      } else if (xtreamId) {
-        await fetchMovieTracks();
+      // Load related content (non-critical)
+      try {
+        const related = await storage.content.getAll({
+          providers: [item.providerId],
+          type: [contentType],
+          pageSize: 20
+        });
+        setRelatedContent(related.items.filter(c => c.id !== id));
+      } catch (err) {
+        console.warn('Could not load related content (non-fatal):', err);
       }
 
-      // Load progress
-      const progressData = await storage.progress.get(id);
-      if (progressData) {
-        setProgress(progressData);
+      // Save to watchlist/history (non-critical)
+      try {
+        await storage.watchlist.add({
+          id: `watch_${Date.now()}`,
+          contentId: item.id,
+          providerId: item.providerId,
+          contentType: item.type,
+          addedAt: Date.now()
+        });
+      } catch (err) {
+        console.warn('Could not update watchlist (non-fatal):', err);
       }
-
-      // Load related content (same provider, same type)
-      const related = await storage.content.getAll({
-        providers: [item.providerId],
-        type: [contentType],
-        pageSize: 20
-      });
-      setRelatedContent(related.items.filter(c => c.id !== id));
-
-      // Save to watchlist/history
-      await storage.watchlist.add({
-        id: `watch_${Date.now()}`,
-        contentId: item.id,
-        providerId: item.providerId,
-        contentType: item.type,
-        addedAt: Date.now()
-      });
 
     } catch (err) {
       setError('Error cargando contenido');

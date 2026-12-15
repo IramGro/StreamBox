@@ -8,6 +8,8 @@ interface ImportMetaEnv {
   readonly VITE_ENABLE_ANALYTICS: string;
   readonly VITE_ENABLE_CRASH_REPORTING: string;
   readonly VITE_DEV_MOCK_DATA: string;
+  readonly VITE_XTREAM_PROXY_URL?: string;
+  readonly VITE_MKV_PROXY_URL?: string;
 }
 
 interface ImportMeta {

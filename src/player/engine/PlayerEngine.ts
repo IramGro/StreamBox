@@ -18,6 +18,7 @@ import type {
   XtreamAudioTrack,
   XtreamSubtitleTrack
 } from '../../models';
+import { fetchWithTimeout, proxyMediaUrl } from '../../services/xtream/proxy';
 
 type HlsJsInstance = any;
 
@@ -100,19 +101,14 @@ function parseMkvElements(buf: Uint8Array, start: number, end: number): any[] {
 async function fetchMkvTracksFromHeader(url: string): Promise<{ audio: XtreamAudioTrack[]; subtitles: XtreamSubtitleTrack[] }> {
   const MAX_HEADER = 4 * 1024 * 1024; // 4 MB should contain the Tracks element
   let buf: Uint8Array;
-  
-  // URL del proxy de Cloudflare Worker (configurable por variable de entorno)
-  // Ejemplo: https://streambox-proxy.tudominio.workers.dev?url=<url-codificada>
-  const proxyBase = (import.meta as any).env?.VITE_MKV_PROXY_URL || '';
-  const proxyUrl = proxyBase
-    ? `${proxyBase}?url=${encodeURIComponent(url)}`
-    : url;
+
+  // On HTTPS the MKV URL must go through the Cloudflare Worker.
+  const proxyUrl = proxyMediaUrl(url);
 
   try {
-    const res = await fetch(proxyUrl, {
+    const res = await fetchWithTimeout(proxyUrl, {
       headers: { Range: `bytes=0-${MAX_HEADER - 1}` },
-      signal: AbortSignal.timeout(20000),
-    });
+    }, 20000);
     if (!res.ok && res.status !== 206) throw new Error('HTTP ' + res.status);
     const ab = await res.arrayBuffer();
     buf = new Uint8Array(ab);
@@ -458,7 +454,7 @@ export class HlsJsEngine implements IPlayerEngine {
 
         this.hls = new this.HlsStatic.Hls(hlsConfig);
         this.setupHlsEvents();
-        this.hls.loadSource(url);
+        this.hls.loadSource(proxyMediaUrl(url));
         this.hls.attachMedia(this.video);
 
         await new Promise<void>((resolve, reject) => {
@@ -487,22 +483,16 @@ export class HlsJsEngine implements IPlayerEngine {
         });
       } else if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
         // Native HLS (Safari, iOS, some Android)
-        this.video.src = url;
+        this.video.src = proxyMediaUrl(url);
         await this.video.load();
         // Apply API tracks for native HLS
         if (this.apiAudioTracks.length || this.apiSubtitleTracks.length) {
           this.applyApiTracks();
         }
       } else {
-        // Fallback for MP4/DASH/MKV
-        let sourceUrl = url;
-        // For MP4/MKV files on HTTPS (Vercel), use the Cloudflare proxy to avoid Mixed Content
-        if ((url.includes('.mp4') || url.includes('.mkv')) && typeof window !== 'undefined' && window.location.protocol === 'https:') {
-          const proxyBase = (import.meta as any).env?.VITE_MKV_PROXY_URL || '';
-          if (proxyBase) {
-            sourceUrl = `${proxyBase}?url=${encodeURIComponent(url)}`;
-          }
-        }
+        // Fallback for MP4/DASH/MKV. On HTTPS the URL must go through the
+        // Cloudflare Worker; on localhost it stays direct.
+        const sourceUrl = proxyMediaUrl(url);
         this.video.src = sourceUrl;
         await this.video.load();
         // Apply API tracks for MP4
