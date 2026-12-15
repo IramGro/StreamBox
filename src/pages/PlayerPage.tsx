@@ -76,6 +76,10 @@ export function PlayerPage() {
 
       setContent(item);
 
+      // On iPhone/iPad an MKV will never play, so skip the track metadata
+      // request (it can take up to 12s) and show the VLC hint immediately.
+      const iosMkvEarly = Boolean(item.streamUrl && /\.mkv(\?|$)/i.test(item.streamUrl) && isIOSDevice());
+
       // Fetch detailed track metadata (audio/subtitle) from the Xtream API.
       // This is best-effort: any failure here must never block playback.
       const xtreamId = item.metadata?.xtreamId;
@@ -119,15 +123,17 @@ export function PlayerPage() {
       };
 
       try {
-        if (contentType === 'movie' && xtreamId) {
-          const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
-          if (apiUrl) await fetchTrackMetadata(apiUrl);
-        } else if (contentType === 'episode' && xtreamSeriesId) {
-          const apiUrl = await buildApiUrl('get_series_info', String(xtreamSeriesId));
-          if (apiUrl) await fetchTrackMetadata(apiUrl);
-        } else if (xtreamId) {
-          const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
-          if (apiUrl) await fetchTrackMetadata(apiUrl);
+        if (!iosMkvEarly) {
+          if (contentType === 'movie' && xtreamId) {
+            const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
+            if (apiUrl) await fetchTrackMetadata(apiUrl);
+          } else if (contentType === 'episode' && xtreamSeriesId) {
+            const apiUrl = await buildApiUrl('get_series_info', String(xtreamSeriesId));
+            if (apiUrl) await fetchTrackMetadata(apiUrl);
+          } else if (xtreamId) {
+            const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
+            if (apiUrl) await fetchTrackMetadata(apiUrl);
+          }
         }
       } catch (err) {
         console.warn('Track metadata lookup skipped (non-fatal):', err);
@@ -278,16 +284,20 @@ export function PlayerPage() {
     );
   }
 
+  // Safari on iPhone/iPad cannot decode Matroska at all. Detect it up front
+  // instead of leaving the user on a black screen until the media element
+  // reports an error, and offer the direct stream URL for VLC.
+  const isIOSMkv = Boolean(content?.streamUrl && /\.mkv(\?|$)/i.test(content.streamUrl) && isIOSDevice());
   const mkvOnIOS = Boolean(error && content?.streamUrl && /\.mkv(\?|$)/i.test(content.streamUrl) && isIOSDevice());
 
-  if (error || !content) {
+  if (error || !content || isIOSMkv) {
     return (
       <div style={styles.errorContainer}>
-        {mkvOnIOS ? (
+        {mkvOnIOS || isIOSMkv ? (
           <>
             <h2>Formato MKV no compatible con iPhone/iPad</h2>
             <p>Safari no puede reproducir archivos MKV. El audio y los subtítulos sí funcionan en otros dispositivos.</p>
-            <p>Puedes ver este capítulo en VLC copiando el enlace:</p>
+            <p>Puedes ver este título en VLC copiando el enlace:</p>
             <button
               style={styles.backButton}
               onClick={async () => {
@@ -301,7 +311,13 @@ export function PlayerPage() {
             >
               {linkCopied ? 'Enlace copiado' : 'Copiar enlace'}
             </button>
-            <p style={styles.iosHint}>En VLC: Red local → Abrir flujo de red → pega el enlace.</p>
+            <a
+              href={`vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(content?.streamUrl || '')}`}
+              style={{ ...styles.backButton, display: 'inline-block', textDecoration: 'none', marginLeft: '0.5rem' }}
+            >
+              Abrir en VLC
+            </a>
+            <p style={styles.iosHint}>Si tienes VLC instalado, pulsa "Abrir en VLC". Si no, copia el enlace y pégalo en VLC → Red → Abrir flujo de red.</p>
           </>
         ) : (
           <>

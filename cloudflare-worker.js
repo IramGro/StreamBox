@@ -51,18 +51,98 @@ function rewriteIpHost(urlString) {
   return urlString;
 }
 
-async function fetchFollowingRedirects(target, headers, redirects = 0) {
-  const response = await fetch(target, { headers, redirect: 'manual' });
+async function fetchFollowingRedirects(target, headers, redirects = 0, method = 'GET') {
+  const response = await fetch(target, { headers, redirect: 'manual', method });
 
   if (response.status >= 300 && response.status < 400) {
     const location = response.headers.get('location');
     if (location && redirects < MAX_REDIRECTS) {
       const next = rewriteIpHost(new URL(location, target).toString());
-      return fetchFollowingRedirects(next, headers, redirects + 1);
+      return fetchFollowingRedirects(next, headers, redirects + 1, method);
     }
   }
 
   return response;
+}
+
+// Cache of MP4 faststart checks so repeated seeks to the end do not re-probe.
+const MOOV_AT_FRONT_CACHE = new Map();
+const MOOV_CACHE_TTL = 10 * 60 * 1000;
+
+// True when an MP4 has its `moov` atom before `mdat` (faststart). Only then
+// is it safe to answer Chromium's tail probe without real bytes: the browser
+// can find all metadata at the front. For non-faststart files the tail probe
+// must be proxied or playback cannot start.
+async function isFaststartMp4(target, contentType) {
+  const type = (contentType || '').toLowerCase();
+  const looksMp4 = type.includes('mp4') || /\.mp4(\?|$)/i.test(target);
+  if (!looksMp4) return false;
+
+  const cached = MOOV_AT_FRONT_CACHE.get(target);
+  if (cached && Date.now() - cached.at < MOOV_CACHE_TTL) return cached.value;
+
+  try {
+    const res = await fetchFollowingRedirects(target, {
+      'user-agent': DEFAULT_UA,
+      range: 'bytes=0-65535',
+    });
+    if (res.status !== 200 && res.status !== 206) return false;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    let offset = 0;
+    let found = false;
+    while (offset + 8 <= buf.length) {
+      let size = view.getUint32(offset);
+      const name = String.fromCharCode(buf[offset + 4], buf[offset + 5], buf[offset + 6], buf[offset + 7]);
+      let header = 8;
+      if (size === 1) {
+        if (offset + 16 > buf.length) break;
+        size = view.getUint32(offset + 8) * 2 ** 32 + view.getUint32(offset + 12);
+        header = 16;
+      } else if (size === 0) {
+        size = buf.length - offset;
+      }
+      if (name === 'moov') { found = true; break; }
+      if (name === 'mdat') { found = false; break; }
+      if (size < header) break;
+      offset += size;
+    }
+    MOOV_AT_FRONT_CACHE.set(target, { value: found, at: Date.now() });
+    return found;
+  } catch {
+    return false;
+  }
+}
+
+// Returns the total size and content type of a media file. Uses HEAD first
+// (cheap) and falls back to a one-byte range request for servers that do not
+// implement HEAD correctly.
+async function getMediaInfo(target) {
+  const head = await fetchFollowingRedirects(target, { 'user-agent': DEFAULT_UA }, 0, 'HEAD');
+  const headLength = head.headers.get('content-length');
+  if (head.ok && headLength) {
+    return {
+      total: Number(headLength),
+      contentType: head.headers.get('content-type') || 'application/octet-stream',
+    };
+  }
+
+  const probe = await fetchFollowingRedirects(
+    target,
+    { 'user-agent': DEFAULT_UA, range: 'bytes=0-0' },
+    0,
+    'GET'
+  );
+  const contentRange = probe.headers.get('content-range');
+  const match = contentRange && /\/(\d+)\s*$/.exec(contentRange);
+  if (match) {
+    return {
+      total: Number(match[1]),
+      contentType: probe.headers.get('content-type') || 'application/octet-stream',
+    };
+  }
+
+  return null;
 }
 
 function isPlaylistResponse(response, requestUrl) {
@@ -156,6 +236,53 @@ export default {
       if (value) headers[name] = value;
     }
     if (!headers['user-agent']) headers['user-agent'] = DEFAULT_UA;
+
+    // Some Xtream origins serve ranges by reading the file from byte 0 up to
+    // the requested offset. A browser opening an MP4 asks for `bytes=0-` and
+    // then probes the tail for the `moov` atom; that tail can take 30s+.
+    // When `moov` is at the front (faststart), answering the first request
+    // with a bounded 8 MB chunk gives the browser the `moov` immediately and
+    // avoids the slow tail probe. Subsequent open-ended ranges stream normally.
+    if (headers['range']) {
+      const firstRange = /^bytes=(\d+)-$/.exec(headers['range'].trim());
+      if (firstRange && Number(firstRange[1]) === 0) {
+        headers['range'] = 'bytes=0-8388607';
+      }
+    }
+
+    // Chromium probes the tail of every MP4 to check for a trailing `moov`
+    // atom. Through Cloudflare that single small range can take 30-40s on
+    // some Xtream origins. For faststart files the `moov` is already at the
+    // front, so answer only that tiny open-ended tail probe with zeroes.
+    // This keeps the real stream (and every normal seek) untouched.
+    const tailRange = /^bytes=(\d+)-(\d*)$/.exec((headers['range'] || '').trim());
+    if (tailRange) {
+      const start = Number(tailRange[1]);
+      const TAIL_WINDOW = 64 * 1024;
+      if (start > 64 * 1024 * 1024) {
+        const info = await getMediaInfo(targetUrl.toString());
+        if (
+          info &&
+          Number.isFinite(info.total) &&
+          start >= info.total - TAIL_WINDOW &&
+          start < info.total &&
+          (await isFaststartMp4(targetUrl.toString(), info.contentType))
+        ) {
+          const requestedEnd = tailRange[2] ? Number(tailRange[2]) : info.total - 1;
+          const end = Math.min(requestedEnd, info.total - 1);
+          const length = end - start + 1;
+          return new Response(new Uint8Array(length), {
+            status: 206,
+            headers: corsHeaders({
+              'Content-Type': info.contentType,
+              'Accept-Ranges': 'bytes',
+              'Content-Range': `bytes ${start}-${end}/${info.total}`,
+              'Content-Length': String(length),
+            }),
+          });
+        }
+      }
+    }
 
     try {
       const response = await fetchFollowingRedirects(targetUrl.toString(), headers);
