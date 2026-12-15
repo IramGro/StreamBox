@@ -1,483 +1,686 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
-import { UIContentItem, Provider } from '../models';
-import { PosterImage } from '../components/ui/Image';
+import { PlaybackProgress, Provider, UIContentItem } from '../models';
+import { ChannelLogoImage, PosterImage } from '../components/ui/Image';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  InfoIcon,
+  PlayIcon,
+  StarIcon,
+} from '../components/ui/Icons';
+import '../styles/home.css';
 
-interface HomePageProps {}
+const HERO_LIMIT = 6;
+const ROW_LIMIT = 22;
+const NEW_BADGE_WINDOW = 1000 * 60 * 60 * 24 * 21;
+
+interface HomeRowData {
+  key: string;
+  title: string;
+  subtitle?: string;
+  href?: string;
+  items: UIContentItem[];
+  variant?: 'poster' | 'live';
+}
+
+function hasArtwork(item: UIContentItem): boolean {
+  return Boolean(item.poster || item.backdrop || item.logo);
+}
+
+function isNewItem(item: UIContentItem): boolean {
+  if (item.type === 'live' || !item.createdAt) return false;
+  return Date.now() - item.createdAt < NEW_BADGE_WINDOW;
+}
+
+function formatDuration(seconds?: number): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const totalMinutes = Math.round(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours <= 0) return `${minutes} min`;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${minutes} min`;
+}
+
+function contentHref(item: UIContentItem): string {
+  if (item.type === 'series') {
+    return `/series?open=${encodeURIComponent(item.id)}`;
+  }
+  return `/player/${item.type}/${item.id}`;
+}
+
+function buildCardMeta(item: UIContentItem, progress?: PlaybackProgress): string {
+  const parts: string[] = [];
+
+  if (progress) {
+    const remaining = Math.max(0, (progress.duration || item.duration || 0) - progress.position);
+    if (remaining > 0) parts.push(`${formatDuration(remaining)} restantes`);
+  } else if (item.type === 'episode') {
+    if (item.seasonNumber && item.episodeNumber) {
+      parts.push(`T${item.seasonNumber} E${item.episodeNumber}`);
+    }
+    const duration = formatDuration(item.duration);
+    if (duration) parts.push(duration);
+  } else if (item.type === 'series') {
+    if (item.episodeCount) parts.push(`${item.episodeCount} episodios`);
+    else if (item.seasonCount) parts.push(`${item.seasonCount} temporadas`);
+  } else if (item.type === 'live') {
+    if (item.group) parts.push(item.group);
+  }
+
+  if (item.year && item.type !== 'live' && parts.length < 2) {
+    parts.push(String(item.year));
+  }
+
+  if (item.type === 'movie' && parts.length < 2) {
+    const duration = formatDuration(item.duration);
+    if (duration) parts.push(duration);
+  }
+
+  if (!parts.length && item.genres?.length) {
+    parts.push(item.genres[0]);
+  }
+
+  return parts.join(' · ');
+}
 
 export function HomePage() {
-  const [heroContent, setHeroContent] = useState<UIContentItem | null>(null);
-  const [continueWatching, setContinueWatching] = useState<UIContentItem[]>([]);
-  const [movies, setMovies] = useState<UIContentItem[]>([]);
-  const [series, setSeries] = useState<UIContentItem[]>([]);
-  const [liveChannels, setLiveChannels] = useState<UIContentItem[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
+  const [featured, setFeatured] = useState<UIContentItem[]>([]);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+  const [rows, setRows] = useState<HomeRowData[]>([]);
+  const [progressByContent, setProgressByContent] = useState<Record<string, PlaybackProgress>>({});
+  const [selectedItem, setSelectedItem] = useState<UIContentItem | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const activeHero = featured[heroIndex] ?? null;
+
   useEffect(() => {
+    let cancelled = false;
+
+    const loadData = async () => {
+      try {
+        const [providersData, progressData, latestMovies, latestSeries, latestLive, topRatedMovies] =
+          await Promise.all([
+            storage.providers.getAll(),
+            storage.progress.getAll(),
+            storage.content.getAll({
+              type: ['movie'],
+              sortBy: 'createdAt',
+              sortOrder: 'desc',
+              pageSize: 60,
+            }),
+            storage.content.getAll({
+              type: ['series'],
+              sortBy: 'createdAt',
+              sortOrder: 'desc',
+              pageSize: 60,
+            }),
+            storage.content.getAll({
+              type: ['live'],
+              sortBy: 'createdAt',
+              sortOrder: 'desc',
+              pageSize: 60,
+            }),
+            storage.content.getAll({
+              type: ['movie'],
+              sortBy: 'rating',
+              sortOrder: 'desc',
+              pageSize: 30,
+            }),
+          ]);
+
+        if (cancelled) return;
+
+        const typedProviders = providersData as Provider[];
+        const typedProgress = progressData as PlaybackProgress[];
+        const enabledProviders = new Set(
+          typedProviders.filter((provider) => provider.isEnabled !== false).map((provider) => provider.id)
+        );
+        const isVisible = (item: UIContentItem) =>
+          enabledProviders.size === 0 || enabledProviders.has(item.providerId);
+
+        setProviders(typedProviders);
+
+        const progressMap: Record<string, PlaybackProgress> = {};
+        for (const entry of typedProgress) {
+          progressMap[entry.contentId] = entry;
+        }
+        setProgressByContent(progressMap);
+
+        const latestProgress = typedProgress
+          .filter((entry) => entry.percentage > 0 && entry.percentage < 95)
+          .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
+          .slice(0, 14);
+
+        const progressContent = await Promise.all(
+          latestProgress.map((entry) => storage.content.getById(entry.contentId))
+        );
+        if (cancelled) return;
+
+        const continueWatching = progressContent.filter(
+          (item): item is UIContentItem => Boolean(item) && isVisible(item as UIContentItem)
+        );
+
+        const movies = (latestMovies.items as UIContentItem[]).filter(isVisible);
+        const series = (latestSeries.items as UIContentItem[]).filter(isVisible);
+        const live = (latestLive.items as UIContentItem[]).filter(isVisible);
+        const topRated = (topRatedMovies.items as UIContentItem[]).filter(
+          (item) => isVisible(item) && (item.rating || 0) >= 6.5
+        );
+
+        const heroPool = [...movies, ...series]
+          .filter(hasArtwork)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+          .slice(0, HERO_LIMIT);
+        setFeatured(heroPool);
+        setHeroIndex(0);
+
+        const recent = [...movies, ...series]
+          .filter(hasArtwork)
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+          .slice(0, ROW_LIMIT);
+
+        const nextRows: HomeRowData[] = [];
+
+        if (continueWatching.length > 0) {
+          nextRows.push({
+            key: 'continue',
+            title: 'Continuar viendo',
+            subtitle: 'Retoma justo donde lo dejaste',
+            href: '/continue-watching',
+            items: continueWatching,
+          });
+        }
+
+        if (recent.length > 0) {
+          nextRows.push({
+            key: 'recent',
+            title: 'Recién agregado',
+            subtitle: 'Lo último que llegó a tu catálogo',
+            items: recent,
+          });
+        }
+
+        if (movies.length > 0) {
+          nextRows.push({
+            key: 'movies',
+            title: 'Películas',
+            subtitle: 'Estrenos y novedades para esta noche',
+            href: '/movies',
+            items: movies.slice(0, ROW_LIMIT),
+          });
+        }
+
+        if (series.length > 0) {
+          nextRows.push({
+            key: 'series',
+            title: 'Series',
+            subtitle: 'Historias para maratonear',
+            href: '/series',
+            items: series.slice(0, ROW_LIMIT),
+          });
+        }
+
+        if (live.length > 0) {
+          nextRows.push({
+            key: 'live',
+            title: 'TV en vivo',
+            subtitle: 'Tus canales, al instante',
+            href: '/live',
+            items: live.slice(0, ROW_LIMIT),
+            variant: 'live',
+          });
+        }
+
+        if (topRated.length >= 5) {
+          nextRows.push({
+            key: 'top-rated',
+            title: 'Aclamadas',
+            subtitle: 'Las mejor valoradas de tu catálogo',
+            href: '/movies',
+            items: topRated.slice(0, ROW_LIMIT),
+          });
+        }
+
+        setRows(nextRows);
+      } catch (err) {
+        console.error('Error loading home data:', err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
     loadData();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const loadData = async () => {
-    try {
-      const [providersData, progressData, contentData] = await Promise.all([
-        storage.providers.getAll(),
-        storage.progress.getAll(),
-        storage.content.getAll({ pageSize: 100 })
-      ]);
+  // Auto-advance the hero carousel, pausing while the user interacts with it.
+  useEffect(() => {
+    if (featured.length < 2 || heroPaused || selectedItem) return;
 
-      setProviders(providersData);
+    const timer = window.setTimeout(() => {
+      setHeroIndex((index) => (index + 1) % featured.length);
+    }, 8000);
 
-      const allContent = contentData.items;
-      
-      // Hero: featured movie/series (first movie with backdrop)
-      const hero = allContent.find(c => c.type === 'movie' && c.backdrop) || allContent[0];
-      setHeroContent(hero || null);
+    return () => window.clearTimeout(timer);
+  }, [featured, heroIndex, heroPaused, selectedItem]);
 
-      // Continue watching: content with progress > 0 and < 95%
-      const withProgress = allContent
-        .filter(c => {
-          const prog = progressData.find(p => p.contentId === c.id);
-          return prog && prog.position > 0 && prog.position < prog.duration * 0.95;
-        })
-        .sort((a, b) => {
-          const pa = progressData.find(p => p.contentId === a.id);
-          const pb = progressData.find(p => p.contentId === b.id);
-          return (pb?.updatedAt || 0) - (pa?.updatedAt || 0);
-        })
-        .slice(0, 10);
-      setContinueWatching(withProgress);
-
-      // Movies
-      setMovies(allContent.filter(c => c.type === 'movie').slice(0, 20));
-
-      // Series
-      setSeries(allContent.filter(c => c.type === 'series').slice(0, 20));
-
-      // Live channels
-      setLiveChannels(allContent.filter(c => c.type === 'live').slice(0, 20));
-
-    } catch (err) {
-      console.error('Error loading home data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const closeDetails = useCallback(() => setSelectedItem(null), []);
 
   if (loading) {
     return (
-      <div style={styles.container}>
-        <div style={styles.loadingRow}>Cargando contenido...</div>
+      <div className="home-page">
+        <div className="home-skeleton">
+          <div className="skeleton home-skeleton-hero" />
+          <div className="home-skeleton-body">
+            {[0, 1, 2].map((row) => (
+              <div className="home-skeleton-row" key={row}>
+                {Array.from({ length: 7 }).map((_, index) => (
+                  <div className="skeleton home-skeleton-card" key={index} />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
 
   if (providers.length === 0) {
     return (
-      <div style={styles.container}>
-        <div style={styles.emptyState}>
-          <h1 style={styles.emptyTitle}>STREAMBOX</h1>
-          <p style={styles.emptyText}>No hay proveedores configurados</p>
-          <Link to="/providers" style={styles.ctaButton}>
-            + Agregar proveedor
-          </Link>
+      <div className="home-page">
+        <div className="home-empty">
+          <span className="home-empty-logo">STREAMBOX</span>
+          <h1>Tu cine empieza aquí</h1>
+          <p>Agrega tu proveedor IPTV para disfrutar TV en vivo, películas y series en todas tus pantallas.</p>
+          <div className="home-empty-actions">
+            <Link to="/providers" className="home-btn home-btn--accent">
+              + Agregar proveedor
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="home-page">
+        <div className="home-empty">
+          <span className="home-empty-logo">STREAMBOX</span>
+          <h1>Aún no hay contenido</h1>
+          <p>Sincroniza tu proveedor para llenar el catálogo con películas, series y canales en vivo.</p>
+          <div className="home-empty-actions">
+            <Link to="/providers" className="home-btn home-btn--accent">
+              Ir a proveedores
+            </Link>
+            <Link to="/settings" className="home-btn home-btn--ghost">
+              Ajustes
+            </Link>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div style={styles.container}>
-      {/* Hero Banner */}
-      {heroContent && (
-        <section style={styles.hero} aria-label="Contenido destacado">
-          <div style={styles.heroBg}>
-            {heroContent.backdrop && (
-              <img 
-                src={heroContent.backdrop} 
-                alt="" 
-                style={styles.heroImage}
-                loading="eager"
-              />
-            )}
-            <div style={styles.heroOverlay} />
-          </div>
-          <div style={styles.heroContent}>
-            <div style={styles.heroInfo}>
-              <h1 style={styles.heroTitle}>{heroContent.name}</h1>
-              {heroContent.description && (
-                <p style={styles.heroDescription}>{heroContent.description}</p>
-              )}
-              <div style={styles.heroMeta}>
-                {heroContent.year && <span>{heroContent.year}</span>}
-                {heroContent.rating && <span>★ {heroContent.rating}/10</span>}
-                {heroContent.genres?.slice(0, 3).map(g => (
-                  <span key={g} style={styles.genreBadge}>{g}</span>
-                ))}
+    <div className="home-page">
+      {activeHero && (
+        <section
+          className="home-hero"
+          aria-label="Contenido destacado"
+          aria-roledescription="carrusel"
+          onMouseEnter={() => setHeroPaused(true)}
+          onMouseLeave={() => setHeroPaused(false)}
+          onFocusCapture={() => setHeroPaused(true)}
+          onBlurCapture={() => setHeroPaused(false)}
+        >
+          <div className="home-hero-slides" aria-hidden="true">
+            {featured.map((item, index) => (
+              <div
+                key={item.id}
+                className={`home-hero-slide${index === heroIndex ? ' is-active' : ''}`}
+              >
+                <div
+                  className="home-hero-backdrop"
+                  style={{ backgroundImage: `url("${item.backdrop || item.poster}")` }}
+                />
               </div>
-              <div style={styles.heroActions}>
-                <button style={styles.playButton}>
-                  Reproducir
-                </button>
-                <button style={styles.infoButton}>
-                  Info
+            ))}
+          </div>
+
+          <div className="home-hero-inner">
+            <div className="home-hero-copy" key={activeHero.id}>
+              <span className="home-hero-eyebrow">Destacado</span>
+              <h1 className="home-hero-title">{activeHero.name}</h1>
+
+              <ItemMeta item={activeHero} />
+
+              {activeHero.description && (
+                <p className="home-hero-description">{activeHero.description}</p>
+              )}
+
+              <div className="home-hero-actions">
+                <Link to={contentHref(activeHero)} className="home-btn home-btn--primary">
+                  <PlayIcon size={18} />
+                  {activeHero.type === 'series' ? 'Ver episodios' : 'Reproducir'}
+                </Link>
+                <button
+                  type="button"
+                  className="home-btn home-btn--ghost"
+                  onClick={() => setSelectedItem(activeHero)}
+                >
+                  <InfoIcon size={18} />
+                  Más información
                 </button>
               </div>
             </div>
+
+            {activeHero.poster && (
+              <div className="home-hero-poster" key={`poster-${activeHero.id}`}>
+                <PosterImage src={activeHero.poster} alt={activeHero.name} loading="eager" />
+              </div>
+            )}
           </div>
+
+          {featured.length > 1 && (
+            <div className="home-hero-dots" role="tablist" aria-label="Elegir destacado">
+              {featured.map((item, index) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === heroIndex}
+                  aria-label={`Ver ${item.name}`}
+                  className={`home-hero-dot${index === heroIndex ? ' is-active' : ''}`}
+                  onClick={() => setHeroIndex(index)}
+                />
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      {/* Continue Watching */}
-      {continueWatching.length > 0 && (
-        <Section title="Continuar viendo" items={continueWatching} showProgress={true} />
-      )}
+      <div className={`home-rows${activeHero ? '' : ' home-rows--flush'}`}>
+        {rows.map((row) => (
+          <HomeRow key={row.key} row={row} progressByContent={progressByContent} />
+        ))}
+      </div>
 
-      {/* Live TV */}
-      {liveChannels.length > 0 && (
-        <Section title="TV en vivo" items={liveChannels} />
-      )}
-
-      {/* Movies */}
-      {movies.length > 0 && (
-        <Section title="Películas" items={movies} />
-      )}
-
-      {/* Series */}
-      {series.length > 0 && (
-        <Section title="Series" items={series} />
-      )}
-
-      {/* Empty state for categories */}
-      {continueWatching.length === 0 && liveChannels.length === 0 && movies.length === 0 && series.length === 0 && (
-        <div style={styles.emptyState}>
-          <p style={styles.emptyText}>No hay contenido disponible. Sincroniza tus proveedores.</p>
-        </div>
-      )}
+      {selectedItem && <DetailsModal item={selectedItem} onClose={closeDetails} />}
     </div>
   );
 }
 
-// Section component for carousels
-function Section({ 
-  title, 
-  items, 
-  showProgress = false 
-}: { 
-  title: string; 
-  items: UIContentItem[]; 
-  showProgress?: boolean;
-}) {
+function ItemMeta({ item }: { item: UIContentItem }) {
   return (
-    <section style={styles.section} aria-labelledby={title.toLowerCase().replace(' ', '-')}>
-      <header style={styles.sectionHeader}>
-        <h2 style={styles.sectionTitle}>{title}</h2>
-        <Link to={`/${title.toLowerCase().replace(' ', '-')}`} style={styles.seeAll}>
-          Ver todo →
-        </Link>
+    <div className="home-hero-meta">
+      {item.year && <span className="home-meta-chip">{item.year}</span>}
+      {typeof item.rating === 'number' && item.rating > 0 && (
+        <span className="home-meta-chip home-meta-chip--rating">
+          <StarIcon size={13} filled />
+          {item.rating.toFixed(1)}
+        </span>
+      )}
+      {item.duration ? <span className="home-meta-chip">{formatDuration(item.duration)}</span> : null}
+      {item.type === 'series' && item.episodeCount ? (
+        <span className="home-meta-chip">{item.episodeCount} episodios</span>
+      ) : null}
+      {item.genres?.slice(0, 3).map((genre) => (
+        <span key={genre} className="home-meta-chip home-meta-chip--genre">
+          {genre}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function HomeRow({
+  row,
+  progressByContent,
+}: {
+  row: HomeRowData;
+  progressByContent: Record<string, PlaybackProgress>;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: true, end: false });
+
+  const updateEdges = useCallback(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    setEdges({
+      start: el.scrollLeft <= 8,
+      end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 8,
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+
+    updateEdges();
+    el.addEventListener('scroll', updateEdges, { passive: true });
+
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateEdges);
+      observer.observe(el);
+    }
+    window.addEventListener('resize', updateEdges);
+
+    return () => {
+      el.removeEventListener('scroll', updateEdges);
+      window.removeEventListener('resize', updateEdges);
+      observer?.disconnect();
+    };
+  }, [updateEdges, row.items.length]);
+
+  const scrollRow = (direction: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction * Math.max(el.clientWidth * 0.82, 280),
+      behavior: 'smooth',
+    });
+  };
+
+  return (
+    <section className="home-section" aria-labelledby={`home-row-${row.key}`}>
+      <header className="home-section-header">
+        <div className="home-section-title-wrap">
+          <h2 className="home-section-title" id={`home-row-${row.key}`}>
+            {row.title}
+          </h2>
+          {row.subtitle && <p className="home-section-subtitle">{row.subtitle}</p>}
+        </div>
+        {row.href && (
+          <Link to={row.href} className="home-section-link">
+            Ver todo
+            <ChevronRightIcon size={14} />
+          </Link>
+        )}
       </header>
-      <div style={styles.carousel} role="list">
-        {items.map(item => (
-          <ContentCard key={item.id} item={item} showProgress={showProgress} />
-        ))}
+
+      <div className="home-row">
+        <button
+          type="button"
+          className="home-row-arrow home-row-arrow--left"
+          onClick={() => scrollRow(-1)}
+          disabled={edges.start}
+          aria-label={`Desplazar ${row.title} a la izquierda`}
+        >
+          <ChevronLeftIcon size={20} />
+        </button>
+
+        <div className="home-row-track" ref={trackRef}>
+          {row.items.map((item) => (
+            <ContentCard
+              key={item.id}
+              item={item}
+              progress={progressByContent[item.id]}
+              variant={row.variant}
+              showNewBadge={row.key !== 'recent'}
+            />
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="home-row-arrow home-row-arrow--right"
+          onClick={() => scrollRow(1)}
+          disabled={edges.end}
+          aria-label={`Desplazar ${row.title} a la derecha`}
+        >
+          <ChevronRightIcon size={20} />
+        </button>
       </div>
     </section>
   );
 }
 
-// Content Card Component
-function ContentCard({ item, showProgress }: { item: UIContentItem; showProgress?: boolean }) {
-  const progress = showProgress ? (item as any).progress : undefined;
-  const playerPath = `/player/${item.type}/${item.id}`;
-  
+function ContentCard({
+  item,
+  progress,
+  variant,
+  showNewBadge = true,
+}: {
+  item: UIContentItem;
+  progress?: PlaybackProgress;
+  variant?: 'poster' | 'live';
+  showNewBadge?: boolean;
+}) {
+  const isLive = variant === 'live' || item.type === 'live';
+  const progressPercent =
+    progress && progress.duration > 0
+      ? Math.min(100, Math.max(0, (progress.position / progress.duration) * 100))
+      : 0;
+  const meta = buildCardMeta(item, progress);
+  const showNew = showNewBadge && isNewItem(item);
+
   return (
-    <Link to={playerPath} style={styles.cardLink}>
-      <article style={styles.card} role="listitem">
-        <div style={styles.posterWrapper}>
-          <PosterImage
-            src={item.poster}
-            alt={item.name}
-            style={styles.poster}
+    <Link
+      to={contentHref(item)}
+      className={`home-card${isLive ? ' home-card--live' : ''}`}
+      aria-label={`${item.name}${item.type === 'series' ? ', ver episodios' : ', reproducir'}`}
+    >
+      <div className="home-card-poster">
+        {isLive ? (
+          <ChannelLogoImage
+            src={item.logo || item.poster}
+            alt=""
+            className="home-card-img"
             loading="lazy"
-            placeholder={item.type === 'live' ? 'LIVE' : item.type === 'movie' ? 'MOVIE' : 'TV'}
           />
-          
-          {showProgress && progress && (
-            <div style={styles.progressBar}>
-              <div style={{ ...styles.progressFill, width: `${progress}%` }} />
-            </div>
-          )}
+        ) : (
+          <PosterImage src={item.poster} alt="" className="home-card-img" loading="lazy" />
+        )}
 
-          {item.type === 'live' && (
-            <span style={styles.liveBadge}>EN VIVO</span>
-          )}
+        {isLive && <span className="home-badge home-badge--live">En vivo</span>}
+        {!isLive && showNew && <span className="home-badge home-badge--new">Nuevo</span>}
+        {!isLive && item.type === 'series' && item.episodeCount ? (
+          <span className="home-badge home-badge--episodes">{item.episodeCount} eps</span>
+        ) : null}
 
-          {item.type === 'series' && item.episodeCount && (
-            <span style={styles.episodeBadge}>{item.episodeCount} eps</span>
-          )}
-        </div>
-        <div style={styles.cardInfo}>
-          <h3 style={styles.cardTitle}>{item.name}</h3>
-          <p style={styles.cardMeta}>
-            {item.year && `${item.year} · `}
-            {item.genres?.[0] || item.type}
-          </p>
-        </div>
-      </article>
+        {progressPercent > 0 && (
+          <div className="home-card-progress" aria-hidden="true">
+            <span style={{ width: `${progressPercent}%` }} />
+          </div>
+        )}
+
+        <span className="home-card-play" aria-hidden="true">
+          <span>
+            <PlayIcon size={18} />
+          </span>
+        </span>
+      </div>
+
+      <div className="home-card-body">
+        <h3 className="home-card-title">{item.name}</h3>
+        {meta && (
+          <p className={`home-card-meta${progress ? ' home-card-meta--accent' : ''}`}>{meta}</p>
+        )}
+      </div>
     </Link>
   );
 }
 
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    minHeight: '100vh',
-    background: '#000',
-    color: '#fff',
-    overflowX: 'hidden'
-  },
-  loadingRow: {
-    padding: '2rem',
-    textAlign: 'center',
-    color: '#b3b3b3'
-  },
-  emptyState: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: '60vh',
-    textAlign: 'center',
-    padding: '2rem'
-  },
-  emptyTitle: {
-    fontSize: '3rem',
-    marginBottom: '1rem',
-    background: 'linear-gradient(90deg, #e50914, #ff4444)',
-    WebkitBackgroundClip: 'text',
-    WebkitTextFillColor: 'transparent'
-  },
-  emptyText: {
-    color: '#b3b3b3',
-    marginBottom: '2rem',
-    fontSize: '1.1rem'
-  },
-  ctaButton: {
-    display: 'inline-block',
-    padding: '1rem 2rem',
-    background: '#e50914',
-    color: '#fff',
-    borderRadius: '4px',
-    textDecoration: 'none',
-    fontWeight: '600',
-    fontSize: '1.1rem'
-  },
-  hero: {
-    position: 'relative',
-    height: '60vh',
-    minHeight: '400px',
-    maxHeight: '600px',
-    display: 'flex',
-    alignItems: 'flex-end',
-    marginBottom: '2rem'
-  },
-  heroBg: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 0
-  },
-  heroImage: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover'
-  },
-  heroOverlay: {
-    position: 'absolute',
-    inset: 0,
-    background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.3) 60%, transparent 100%)'
-  },
-  heroContent: {
-    position: 'relative',
-    zIndex: 1,
-    width: '100%',
-    maxWidth: '1200px',
-    margin: '0 auto',
-    padding: '0 2rem 4rem'
-  },
-  heroInfo: {
-    maxWidth: '600px'
-  },
-  heroTitle: {
-    fontSize: 'clamp(2rem, 5vw, 4rem)',
-    fontWeight: '700',
-    margin: '0 0 1rem',
-    lineHeight: 1.1,
-    textShadow: '0 2px 8px rgba(0,0,0,0.5)'
-  },
-  heroDescription: {
-    fontSize: '1.25rem',
-    color: '#e5e5e5',
-    margin: '0 0 1.5rem',
-    lineHeight: 1.5,
-    maxWidth: '500px'
-  },
-  heroMeta: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: '0.75rem',
-    marginBottom: '1.5rem',
-    fontSize: '1rem',
-    color: '#b3b3b3'
-  },
-  genreBadge: {
-    background: '#2a2a2a',
-    padding: '0.25rem 0.75rem',
-    borderRadius: '4px',
-    fontSize: '0.875rem'
-  },
-  heroActions: {
-    display: 'flex',
-    gap: '1rem'
-  },
-  playButton: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    padding: '0.75rem 1.5rem',
-    background: '#fff',
-    color: '#000',
-    border: 'none',
-    borderRadius: '4px',
-    fontSize: '1.1rem',
-    fontWeight: '600',
-    cursor: 'pointer'
-  },
-  infoButton: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    padding: '0.75rem 1.5rem',
-    background: 'rgba(255,255,255,0.2)',
-    color: '#fff',
-    border: '1px solid rgba(255,255,255,0.3)',
-    borderRadius: '4px',
-    fontSize: '1.1rem',
-    fontWeight: '600',
-    cursor: 'pointer'
-  },
-  section: {
-    padding: '0 1.5rem 2.5rem',
-    maxWidth: '100%'
-  },
-  sectionHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '1rem'
-  },
-  sectionTitle: {
-    fontSize: '1.5rem',
-    fontWeight: '600',
-    margin: 0
-  },
-  seeAll: {
-    color: '#b3b3b3',
-    textDecoration: 'none',
-    fontSize: '0.9rem'
-  },
-  carousel: {
-    display: 'flex',
-    gap: '1rem',
-    overflowX: 'auto',
-    scrollbarWidth: 'none',
-    paddingBottom: '1rem',
-    WebkitOverflowScrolling: 'touch'
-  },
-  cardLink: {
-    textDecoration: 'none',
-    color: 'inherit',
-    flexShrink: 0
-  },
-  card: {
-    width: '160px',
-    transition: 'transform 0.2s',
-    cursor: 'pointer'
-  },
-  posterWrapper: {
-    position: 'relative',
-    borderRadius: '8px',
-    overflow: 'hidden',
-    aspectRatio: '2/3',
-    background: '#1e1e1e'
-  },
-  poster: {
-    width: '100%',
-    height: '100%',
-    objectFit: 'cover',
-    transition: 'transform 0.3s'
-  },
-  posterPlaceholder: {
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '3rem'
-  },
-  progressBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '4px',
-    background: 'rgba(255,255,255,0.3)'
-  },
-  progressFill: {
-    height: '100%',
-    background: '#e50914',
-    borderRadius: '0 0 8px 8px',
-    transition: 'width 0.3s'
-  },
-  liveBadge: {
-    position: 'absolute',
-    top: '8px',
-    left: '8px',
-    background: '#e50914',
-    color: '#fff',
-    padding: '0.25rem 0.5rem',
-    borderRadius: '4px',
-    fontSize: '0.7rem',
-    fontWeight: '600'
-  },
-  episodeBadge: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    background: 'rgba(0,0,0,0.8)',
-    color: '#fff',
-    padding: '0.25rem 0.5rem',
-    borderRadius: '4px',
-    fontSize: '0.7rem'
-  },
-  cardInfo: {
-    padding: '0.75rem 0.25rem 0'
-  },
-  cardTitle: {
-    fontSize: '0.9rem',
-    fontWeight: '500',
-    margin: '0 0 0.25rem',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  },
-  cardMeta: {
-    fontSize: '0.75rem',
-    color: '#b3b3b3',
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
-  }
-};
+function DetailsModal({ item, onClose }: { item: UIContentItem; onClose: () => void }) {
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose]);
+
+  const isSeries = item.type === 'series';
+
+  return (
+    <div
+      className="home-modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="home-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="home-details-title"
+      >
+        <button type="button" className="home-modal-close" onClick={onClose} aria-label="Cerrar">
+          <CloseIcon size={20} />
+        </button>
+
+        <div className="home-modal-poster">
+          <PosterImage src={item.poster} alt={item.name} loading="eager" />
+        </div>
+
+        <div className="home-modal-body">
+          <span className="home-hero-eyebrow">{isSeries ? 'Serie' : 'Película'}</span>
+          <h2 className="home-modal-title" id="home-details-title">
+            {item.name}
+          </h2>
+
+          <ItemMeta item={item} />
+
+          <p className="home-modal-description">
+            {item.description || 'Sin descripción disponible por el momento.'}
+          </p>
+
+          <div className="home-modal-actions">
+            <Link
+              to={contentHref(item)}
+              className="home-btn home-btn--primary"
+              onClick={onClose}
+            >
+              <PlayIcon size={18} />
+              {isSeries ? 'Ver episodios' : 'Reproducir'}
+            </Link>
+            <button type="button" className="home-btn home-btn--ghost" onClick={onClose}>
+              Cerrar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default HomePage;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { createXtreamSync } from '../services/xtream/sync';
 import { UIContentItem } from '../models';
@@ -19,6 +19,8 @@ export function SeriesPage() {
   const [episodesLoading, setEpisodesLoading] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [visibleCount, setVisibleCount] = useState(120);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [autoOpened, setAutoOpened] = useState(false);
 
   useEffect(() => {
     loadSeries();
@@ -74,6 +76,19 @@ export function SeriesPage() {
     }
   };
 
+  // Deep link from Home: /series?open=<series id> opens the series detail.
+  useEffect(() => {
+    const openId = searchParams.get('open');
+    if (!openId || autoOpened || series.length === 0) return;
+
+    setAutoOpened(true);
+    const match = series.find(s => s.id === openId);
+    if (match) {
+      setSelectedSeries(match);
+      loadEpisodes(match.id, match.providerId);
+    }
+  }, [searchParams, series, autoOpened]);
+
   useEffect(() => {
     let result = [...series];
 
@@ -107,6 +122,11 @@ export function SeriesPage() {
   const closeDetail = () => {
     setSelectedSeries(null);
     setEpisodes([]);
+    if (searchParams.has('open')) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('open');
+      setSearchParams(nextParams, { replace: true });
+    }
   };
 
   const seasonEpisodes = episodes.filter(e => ((e as any).seasonNumber ?? (e as any).season ?? 1) === selectedSeason);
