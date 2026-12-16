@@ -31,6 +31,26 @@ function isIOSDevice(): boolean {
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 
+type ExternalPlayerId = '' | 'vlc' | 'outplayer' | 'infuse';
+const IOS_AUTO_PLAYER_KEY = 'streambox_ios_auto_player';
+
+function getSavedAutoPlayer(): ExternalPlayerId {
+  try {
+    const val = localStorage.getItem(IOS_AUTO_PLAYER_KEY);
+    if (val === 'vlc' || val === 'outplayer' || val === 'infuse') return val;
+  } catch {
+    // ignore storage errors
+  }
+  return '';
+}
+
+function buildExternalPlayerUrl(playerId: Exclude<ExternalPlayerId, ''>, streamUrl: string): string {
+  const encoded = encodeURIComponent(streamUrl);
+  if (playerId === 'vlc') return `vlc-x-callback://x-callback-url/stream?url=${encoded}`;
+  if (playerId === 'infuse') return `infuse://x-callback-url/play?url=${encoded}`;
+  return `outplayer://${streamUrl}`;
+}
+
 export function PlayerPage() {
   const { type, id } = useParams<{ type: string; id: string }>();
   const navigate = useNavigate();
@@ -44,6 +64,18 @@ export function PlayerPage() {
   const [showInfo, setShowInfo] = useState(false);
   const [progress, setProgress] = useState<EpisodeProgress | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [autoPlayer, setAutoPlayer] = useState<ExternalPlayerId>(() => getSavedAutoPlayer());
+  const autoOpenedIdRef = React.useRef<string | null>(null);
+
+  const handleSetAutoPlayer = (playerId: ExternalPlayerId) => {
+    setAutoPlayer(playerId);
+    try {
+      if (playerId) localStorage.setItem(IOS_AUTO_PLAYER_KEY, playerId);
+      else localStorage.removeItem(IOS_AUTO_PLAYER_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Get continue position from URL or progress
   const resumeFrom = location.state?.resumeFrom as number | undefined;
@@ -275,6 +307,14 @@ export function PlayerPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showInfo]);
 
+  // Auto-open in preferred external player on iOS to save 1 click
+  useEffect(() => {
+    if (!isIOSDevice() || !autoPlayer || !content?.streamUrl || !content?.id) return;
+    if (autoOpenedIdRef.current === content.id) return;
+    autoOpenedIdRef.current = content.id;
+    window.location.href = buildExternalPlayerUrl(autoPlayer, content.streamUrl);
+  }, [autoPlayer, content?.id, content?.streamUrl]);
+
   if (loading) {
     return (
       <div style={styles.loadingContainer}>
@@ -286,11 +326,10 @@ export function PlayerPage() {
 
   const isIOS = isIOSDevice();
   const streamUrl = content?.streamUrl || '';
-  const encodedStreamUrl = encodeURIComponent(streamUrl);
-  const externalPlayers = [
-    { name: 'VLC', href: `vlc-x-callback://x-callback-url/stream?url=${encodedStreamUrl}` },
-    { name: 'Outplayer', href: `outplayer://${streamUrl}` },
-    { name: 'Infuse', href: `infuse://x-callback-url/play?url=${encodedStreamUrl}` },
+  const externalPlayers: Array<{ id: Exclude<ExternalPlayerId, ''>; name: string; href: string }> = [
+    { id: 'vlc', name: 'VLC', href: buildExternalPlayerUrl('vlc', streamUrl) },
+    { id: 'outplayer', name: 'Outplayer', href: buildExternalPlayerUrl('outplayer', streamUrl) },
+    { id: 'infuse', name: 'Infuse', href: buildExternalPlayerUrl('infuse', streamUrl) },
   ];
 
   const handleCopyLink = async () => {
@@ -321,7 +360,7 @@ export function PlayerPage() {
             <div style={styles.externalActions}>
               {externalPlayers.map((app) => (
                 <a
-                  key={app.name}
+                  key={app.id}
                   href={app.href}
                   style={styles.externalBtnPrimary}
                 >
@@ -331,6 +370,31 @@ export function PlayerPage() {
               <button style={styles.externalBtnGhost} onClick={handleCopyLink}>
                 {linkCopied ? '¡Enlace copiado!' : 'Copiar enlace'}
               </button>
+            </div>
+            <div style={styles.autoPlayerRow}>
+              <span style={styles.iosExternalLabel}>Abrir directo la próxima vez:</span>
+              <div style={styles.iosExternalButtons}>
+                <button
+                  type="button"
+                  onClick={() => handleSetAutoPlayer('')}
+                  style={autoPlayer === '' ? styles.iosExternalChip : styles.iosExternalChipGhost}
+                >
+                  Preguntar
+                </button>
+                {externalPlayers.map((app) => (
+                  <button
+                    key={app.id}
+                    type="button"
+                    onClick={() => {
+                      handleSetAutoPlayer(app.id);
+                      if (streamUrl) window.location.href = app.href;
+                    }}
+                    style={autoPlayer === app.id ? styles.iosExternalChip : styles.iosExternalChipGhost}
+                  >
+                    Siempre {app.name}
+                  </button>
+                ))}
+              </div>
             </div>
             <p style={styles.iosHint}>
               VLC y Outplayer son gratis en la App Store y soportan múltiples audios y subtítulos.
@@ -380,16 +444,43 @@ export function PlayerPage() {
       {/* External player bar for iOS (audio/subtitle tracks in VLC, Outplayer, Infuse) */}
       {isIOS && streamUrl && !isTVMode && (
         <div style={styles.iosExternalBar}>
-          <span style={styles.iosExternalLabel}>¿Sin audio o subtítulos? Abrir en:</span>
+          <span style={styles.iosExternalLabel}>
+            {autoPlayer
+              ? `Apertura automática activa (${autoPlayer.toUpperCase()}) · Cambiar:`
+              : '¿Sin audio o subtítulos? Abrir en:'}
+          </span>
           <div style={styles.iosExternalButtons}>
             {externalPlayers.map((app) => (
-              <a key={app.name} href={app.href} style={styles.iosExternalChip}>
+              <a key={app.id} href={app.href} style={styles.iosExternalChip}>
                 {app.name}
               </a>
             ))}
             <button type="button" onClick={handleCopyLink} style={styles.iosExternalChipGhost}>
               {linkCopied ? 'Copiado' : 'Copiar URL'}
             </button>
+          </div>
+          <div style={styles.iosExternalButtons}>
+            <span style={styles.iosExternalLabel}>Abrir siempre directo:</span>
+            <button
+              type="button"
+              onClick={() => handleSetAutoPlayer('')}
+              style={autoPlayer === '' ? styles.iosExternalChip : styles.iosExternalChipGhost}
+            >
+              No
+            </button>
+            {externalPlayers.map((app) => (
+              <button
+                key={`auto-${app.id}`}
+                type="button"
+                onClick={() => {
+                  handleSetAutoPlayer(app.id);
+                  window.location.href = app.href;
+                }}
+                style={autoPlayer === app.id ? styles.iosExternalChip : styles.iosExternalChipGhost}
+              >
+                {app.name}
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -569,6 +660,13 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '0.9rem 1rem',
     background: '#0d0d10',
     borderBottom: '1px solid rgba(255, 255, 255, 0.08)'
+  },
+  autoPlayerRow: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '0.5rem',
+    marginTop: '0.25rem'
   },
   iosExternalLabel: {
     fontSize: '0.78rem',
