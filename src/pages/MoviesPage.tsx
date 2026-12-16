@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
+import { filterParentalItems } from '../services/parental';
 import { UIContentItem } from '../models';
 import { MediaCard } from '../components/catalog/MediaCard';
 import { PosterImage } from '../components/ui/Image';
@@ -59,6 +60,7 @@ export function MoviesPage() {
   const [movies, setMovies] = useState<UIContentItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
+  const [quickFilter, setQuickFilter] = useState<'none' | 'recent' | 'top'>('none');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('added');
   const [loading, setLoading] = useState(true);
@@ -71,7 +73,7 @@ export function MoviesPage() {
     const loadMovies = async () => {
       try {
         const contentData = await storage.content.getAll({ type: ['movie'], pageSize: 30000 });
-        if (!cancelled) setMovies(contentData.items as UIContentItem[]);
+        if (!cancelled) setMovies(filterParentalItems(contentData.items as UIContentItem[]));
       } catch (err) {
         console.error('Error loading movies:', err);
       } finally {
@@ -117,6 +119,11 @@ export function MoviesPage() {
     if (selectedGenre !== 'all') {
       result = result.filter((movie) => movie.genres?.includes(selectedGenre));
     }
+    if (quickFilter === 'recent') {
+      result = result.filter((movie) => (movie.year || 0) >= 2025);
+    } else if (quickFilter === 'top') {
+      result = result.filter((movie) => (movie.rating || 0) >= 8);
+    }
     if (searchQuery.trim()) {
       const query = searchQuery.trim().toLowerCase();
       result = result.filter(
@@ -136,15 +143,16 @@ export function MoviesPage() {
     });
 
     return result;
-  }, [movies, selectedCategory, selectedGenre, searchQuery, sortBy]);
+  }, [movies, selectedCategory, selectedGenre, quickFilter, searchQuery, sortBy]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [selectedCategory, selectedGenre, searchQuery, sortBy]);
+  }, [selectedCategory, selectedGenre, quickFilter, searchQuery, sortBy]);
 
   const resetFilters = () => {
     setSelectedCategory('all');
     setSelectedGenre('all');
+    setQuickFilter('none');
     setSearchQuery('');
     setSortBy('added');
   };
@@ -346,11 +354,30 @@ export function MoviesPage() {
             <div className="catalog-chips" role="group" aria-label="Filtrar por género">
               <button
                 type="button"
-                className={`catalog-chip${selectedGenre === 'all' ? ' is-active' : ''}`}
-                aria-pressed={selectedGenre === 'all'}
-                onClick={() => setSelectedGenre('all')}
+                className={`catalog-chip${selectedGenre === 'all' && quickFilter === 'none' ? ' is-active' : ''}`}
+                aria-pressed={selectedGenre === 'all' && quickFilter === 'none'}
+                onClick={() => {
+                  setSelectedGenre('all');
+                  setQuickFilter('none');
+                }}
               >
                 Todos
+              </button>
+              <button
+                type="button"
+                className={`catalog-chip${quickFilter === 'recent' ? ' is-active' : ''}`}
+                aria-pressed={quickFilter === 'recent'}
+                onClick={() => setQuickFilter((f) => (f === 'recent' ? 'none' : 'recent'))}
+              >
+                Estrenos 2025+
+              </button>
+              <button
+                type="button"
+                className={`catalog-chip${quickFilter === 'top' ? ' is-active' : ''}`}
+                aria-pressed={quickFilter === 'top'}
+                onClick={() => setQuickFilter((f) => (f === 'top' ? 'none' : 'top'))}
+              >
+                ★ Mejor valoradas (8+)
               </button>
               {genres.map((genre) => (
                 <button

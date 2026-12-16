@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { storage } from '../services/storage';
+import { getParentalConfig, saveParentalConfig, ParentalConfig } from '../services/parental';
 import { useTVMode } from '../hooks/useTVMode';
 import {
   SettingsIcon,
@@ -34,7 +35,46 @@ export function SettingsPage() {
   const { isTVMode, toggleTVMode } = useTVMode();
   const [activeTab, setActiveTab] = useState<'general' | 'data' | 'about'>('general');
   const [autoPlayer, setAutoPlayer] = useState<ExternalPlayerId>(() => getSavedAutoPlayer());
+  const [parental, setParental] = useState<ParentalConfig>(() => getParentalConfig());
   const [toast, setToast] = useState<string | null>(null);
+
+  const handleToggleParental = (checked: boolean) => {
+    if (!checked && parental.pin) {
+      const entered = window.prompt('Ingresa tu PIN de 4 dígitos para desactivar el control parental:');
+      if (entered !== parental.pin) {
+        alert('PIN incorrecto');
+        return;
+      }
+    }
+    const next: ParentalConfig = { ...parental, hideAdult: checked };
+    setParental(next);
+    saveParentalConfig(next);
+    showToast(checked ? 'Contenido para adultos oculto' : 'Control parental desactivado');
+  };
+
+  const handleSetPin = () => {
+    if (parental.pin) {
+      const current = window.prompt('Ingresa tu PIN actual:');
+      if (current !== parental.pin) {
+        alert('PIN actual incorrecto');
+        return;
+      }
+    }
+    const newPin = window.prompt('Ingresa un nuevo PIN de 4 dígitos (déjalo vacío para quitarlo):');
+    if (newPin === null) return;
+    const clean = newPin.trim();
+    if (clean && !/^\d{4}$/.test(clean)) {
+      alert('El PIN debe ser de exactamente 4 números.');
+      return;
+    }
+    const next: ParentalConfig = {
+      hideAdult: clean ? true : parental.hideAdult,
+      pin: clean,
+    };
+    setParental(next);
+    saveParentalConfig(next);
+    showToast(clean ? 'PIN parental guardado' : 'PIN parental eliminado');
+  };
 
   const showToast = (message: string) => {
     setToast(message);
@@ -172,6 +212,29 @@ export function SettingsPage() {
                       <option value="outplayer">Abrir siempre en Outplayer</option>
                       <option value="infuse">Abrir siempre en Infuse</option>
                     </select>
+                  </div>
+                </section>
+
+                <section className="settings-section">
+                  <h2 className="settings-section-title">Control parental</h2>
+                  <label className="settings-toggle-row">
+                    <div className="settings-toggle-info">
+                      <span className="settings-toggle-label">Ocultar contenido para adultos</span>
+                      <span className="settings-toggle-desc">
+                        Filtra categorías y títulos +18 en Películas, Series, TV en vivo y Búsqueda
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      className="settings-toggle-input"
+                      checked={parental.hideAdult}
+                      onChange={(e) => handleToggleParental(e.target.checked)}
+                    />
+                  </label>
+                  <div style={{ marginTop: '10px' }}>
+                    <button type="button" className="btn-ghost" onClick={handleSetPin}>
+                      <LockIcon size={16} /> {parental.pin ? 'Cambiar o quitar PIN (4 dígitos)' : 'Configurar PIN de 4 dígitos'}
+                    </button>
                   </div>
                 </section>
               </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
+import { filterParentalItems } from '../services/parental';
 import { UIContentItem, EPGProgram } from '../models';
 import { ChannelLogoImage } from '../components/ui/Image';
 import {
@@ -16,6 +17,28 @@ import {
 import '../styles/catalog.css';
 
 const PAGE_SIZE = 120;
+const RECENT_LIVE_KEY = 'streambox_recent_live_v1';
+
+function loadRecentLiveIds(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_LIVE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string').slice(0, 12) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordRecentLiveId(id: string): string[] {
+  const prev = loadRecentLiveIds();
+  const next = [id, ...prev.filter((x) => x !== id)].slice(0, 12);
+  try {
+    localStorage.setItem(RECENT_LIVE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
 
 function getEpgChannelId(channel: UIContentItem): string {
   return String(channel.metadata?.epgChannelId || channel.metadata?.tvgId || channel.id);
@@ -48,6 +71,8 @@ export function LiveTVPage() {
   const [visibleChannels, setVisibleChannels] = useState(PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('all');
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+  const [recentIds, setRecentIds] = useState<string[]>(() => loadRecentLiveIds());
 
   useEffect(() => {
     loadData();
@@ -57,12 +82,14 @@ export function LiveTVPage() {
 
   const loadData = async () => {
     try {
-      const [contentData, epgData] = await Promise.all([
+      const [contentData, epgData, favData] = await Promise.all([
         storage.content.getAll({ type: ['live'], pageSize: 5000 }),
         storage.epg.get(),
+        storage.favorites.getAll(),
       ]);
 
-      setChannels(contentData.items);
+      setChannels(filterParentalItems(contentData.items));
+      setFavoriteIds(new Set(favData.map((f) => f.contentId)));
       setVisibleChannels(PAGE_SIZE);
 
       if (epgData?.programs) {
@@ -92,10 +119,45 @@ export function LiveTVPage() {
 
   const topGroups = useMemo(() => groups.slice(0, 8), [groups]);
 
+  const toggleFavorite = async (channel: UIContentItem) => {
+    const isFav = favoriteIds.has(channel.id);
+    const next = new Set(favoriteIds);
+    if (isFav) next.delete(channel.id);
+    else next.add(channel.id);
+    setFavoriteIds(next);
+
+    try {
+      if (isFav) {
+        await storage.favorites.remove(channel.id);
+      } else {
+        await storage.favorites.add({
+          id: `fav_${channel.id}`,
+          contentId: channel.id,
+          providerId: channel.providerId,
+          contentType: 'live',
+          addedAt: Date.now(),
+        });
+      }
+    } catch (err) {
+      console.error('Error toggling live favorite:', err);
+    }
+  };
+
+  const handleOpenChannel = (channelId: string) => {
+    setRecentIds(recordRecentLiveId(channelId));
+  };
+
   const filteredChannels = useMemo(() => {
     let result = channels;
 
-    if (selectedGroup !== 'all') {
+    if (selectedGroup === '__favorites__') {
+      result = result.filter((channel) => favoriteIds.has(channel.id));
+    } else if (selectedGroup === '__recent__') {
+      const recentSet = new Set(recentIds);
+      result = result
+        .filter((channel) => recentSet.has(channel.id))
+        .sort((a, b) => recentIds.indexOf(a.id) - recentIds.indexOf(b.id));
+    } else if (selectedGroup !== 'all') {
       result = result.filter((channel) => channel.group === selectedGroup);
     }
 
@@ -108,8 +170,17 @@ export function LiveTVPage() {
       );
     }
 
+    // Float favorite channels to the top in default view
+    if (selectedGroup === 'all' && favoriteIds.size > 0) {
+      result = [...result].sort((a, b) => {
+        const aFav = favoriteIds.has(a.id) ? 1 : 0;
+        const bFav = favoriteIds.has(b.id) ? 1 : 0;
+        return bFav - aFav;
+      });
+    }
+
     return result;
-  }, [channels, selectedGroup, searchQuery]);
+  }, [channels, selectedGroup, searchQuery, favoriteIds, recentIds]);
 
   useEffect(() => {
     setVisibleChannels(PAGE_SIZE);
@@ -303,6 +374,24 @@ export function LiveTVPage() {
               >
                 Todos
               </button>
+              <button
+                type="button"
+                className={`catalog-chip${selectedGroup === '__favorites__' ? ' is-active' : ''}`}
+                aria-pressed={selectedGroup === '__favorites__'}
+                onClick={() => setSelectedGroup('__favorites__')}
+              >
+                ♥ Favoritos
+              </button>
+              {recentIds.length > 0 && (
+                <button
+                  type="button"
+                  className={`catalog-chip${selectedGroup === '__recent__' ? ' is-active' : ''}`}
+                  aria-pressed={selectedGroup === '__recent__'}
+                  onClick={() => setSelectedGroup('__recent__')}
+                >
+                  ⏱ Recientes
+                </button>
+              )}
               {topGroups.map((group) => (
                 <button
                   type="button"
@@ -339,7 +428,15 @@ export function LiveTVPage() {
         ) : viewMode === 'grid' ? (
           <div className="live-grid" role="list">
             {visibleChannelsSlice.map((channel) => (
-              <ChannelCard channel={channel} epg={epg} now={now} key={channel.id} />
+              <ChannelCard
+                channel={channel}
+                epg={epg}
+                now={now}
+                isFav={favoriteIds.has(channel.id)}
+                onToggleFav={() => toggleFavorite(channel)}
+                onOpen={() => handleOpenChannel(channel.id)}
+                key={channel.id}
+              />
             ))}
           </div>
         ) : (
@@ -377,10 +474,16 @@ function ChannelCard({
   channel,
   epg,
   now,
+  isFav,
+  onToggleFav,
+  onOpen,
 }: {
   channel: UIContentItem;
   epg: Map<string, EPGProgram[]>;
   now: number;
+  isFav: boolean;
+  onToggleFav: () => void;
+  onOpen: () => void;
 }) {
   const current = getCurrentProgram(channel, epg, now);
   const progress = current ? programProgress(current, now) : 0;
@@ -391,6 +494,7 @@ function ChannelCard({
       className="live-card"
       role="listitem"
       aria-label={`Ver ${channel.name} en vivo`}
+      onClick={onOpen}
     >
       <div className="live-card-frame">
         <ChannelLogoImage
@@ -402,6 +506,21 @@ function ChannelCard({
         />
 
         <span className="live-card-live">En vivo</span>
+
+        <button
+          type="button"
+          className={`catalog-fav-btn${isFav ? ' is-active' : ''}`}
+          style={{ top: '8px', right: '8px', bottom: 'auto' }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onToggleFav();
+          }}
+          aria-label={isFav ? 'Quitar canal de favoritos' : 'Agregar canal a favoritos'}
+          aria-pressed={isFav}
+        >
+          {isFav ? '♥' : '♡'}
+        </button>
 
         <span className="live-card-play" aria-hidden="true">
           <PlayIcon size={16} />

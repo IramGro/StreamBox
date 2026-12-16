@@ -6,8 +6,9 @@ import { storage } from '../../services/storage';
 import {
   HomeIcon, LiveTvIcon, MovieIcon, SeriesIcon,
   ContinueIcon, FavoritesIcon, ProvidersIcon, SettingsIcon,
-  CloseIcon, MenuIcon
+  CloseIcon, MenuIcon, SearchIcon
 } from '../ui/Icons';
+import { GlobalSearchModal } from '../search/GlobalSearchModal';
 import '../../styles/layout.css';
 
 interface NavItem {
@@ -37,6 +38,7 @@ export function Layout({ children }: LayoutProps) {
   const isPlayerRoute = location.pathname.startsWith('/player/');
   const needsMenuOffset = !isPlayerRoute && location.pathname !== '/';
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [providersCount, setProvidersCount] = useState(0);
 
   useEffect(() => {
@@ -50,7 +52,15 @@ export function Layout({ children }: LayoutProps) {
   const { focusDirectional } = useFocusManagement();
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') setSidebarOpen(false);
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      setSearchOpen((open) => !open);
+      return;
+    }
+    if (e.key === 'Escape') {
+      setSidebarOpen(false);
+      setSearchOpen(false);
+    }
     if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Backspace', 'Escape'].includes(e.key)) {
       e.preventDefault();
       const main = document.querySelector('main');
@@ -110,6 +120,19 @@ export function Layout({ children }: LayoutProps) {
             <CloseIcon size={18} />
           </button>
         </div>
+
+        <button
+          type="button"
+          className="app-sidebar-search"
+          onClick={() => {
+            setSidebarOpen(false);
+            setSearchOpen(true);
+          }}
+        >
+          <SearchIcon size={16} />
+          <span>Buscar todo...</span>
+          <kbd>Ctrl K</kbd>
+        </button>
 
         <nav className="app-nav">
           <p className="app-nav-label">Explorar</p>
@@ -179,6 +202,33 @@ export function Layout({ children }: LayoutProps) {
 
         {children}
       </main>
+
+      {!isPlayerRoute && !isTVMode && (
+        <nav className="app-tabbar" aria-label="Navegación rápida">
+          <NavLink to="/" end className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
+            <HomeIcon size={20} />
+            <span>Inicio</span>
+          </NavLink>
+          <NavLink to="/movies" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
+            <MovieIcon size={20} />
+            <span>Películas</span>
+          </NavLink>
+          <NavLink to="/series" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
+            <SeriesIcon size={20} />
+            <span>Series</span>
+          </NavLink>
+          <NavLink to="/live" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
+            <LiveTvIcon size={20} />
+            <span>TV</span>
+          </NavLink>
+          <button type="button" className="app-tabbar-item" onClick={() => setSearchOpen(true)}>
+            <SearchIcon size={20} />
+            <span>Buscar</span>
+          </button>
+        </nav>
+      )}
+
+      <GlobalSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
 
       {isTVMode && (
         <div className="app-tv-indicator" aria-live="polite">

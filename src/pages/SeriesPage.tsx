@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { storage } from '../services/storage';
+import { filterParentalItems } from '../services/parental';
 import { createXtreamSync } from '../services/xtream/sync';
 import { PlaybackProgress, UIContentItem } from '../models';
 import { MediaCard } from '../components/catalog/MediaCard';
@@ -88,6 +89,7 @@ function buildListMeta(series: UIContentItem): string {
 export function SeriesPage() {
   const [series, setSeries] = useState<UIContentItem[]>([]);
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
+  const [quickFilter, setQuickFilter] = useState<'none' | 'recent' | 'top'>('none');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('added');
   const [loading, setLoading] = useState(true);
@@ -107,7 +109,7 @@ export function SeriesPage() {
     const loadSeries = async () => {
       try {
         const contentData = await storage.content.getAll({ type: ['series'], pageSize: 5000 });
-        if (!cancelled) setSeries(contentData.items as UIContentItem[]);
+        if (!cancelled) setSeries(filterParentalItems(contentData.items as UIContentItem[]));
       } catch (err) {
         console.error('Error loading series:', err);
       } finally {
@@ -209,6 +211,11 @@ export function SeriesPage() {
     if (selectedGenre !== 'all') {
       result = result.filter((item) => item.genres?.includes(selectedGenre));
     }
+    if (quickFilter === 'recent') {
+      result = result.filter((item) => (item.year || 0) >= 2025);
+    } else if (quickFilter === 'top') {
+      result = result.filter((item) => (item.rating || 0) >= 8);
+    }
     if (searchQuery.trim()) {
       const query = searchQuery.trim().toLowerCase();
       result = result.filter(
@@ -228,11 +235,11 @@ export function SeriesPage() {
     });
 
     return result;
-  }, [series, selectedGenre, searchQuery, sortBy]);
+  }, [series, selectedGenre, quickFilter, searchQuery, sortBy]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [selectedGenre, searchQuery, sortBy]);
+  }, [selectedGenre, quickFilter, searchQuery, sortBy]);
 
   const closeDetail = () => {
     setSelectedSeries(null);
@@ -247,6 +254,7 @@ export function SeriesPage() {
 
   const resetFilters = () => {
     setSelectedGenre('all');
+    setQuickFilter('none');
     setSearchQuery('');
     setSortBy('added');
   };
@@ -462,11 +470,30 @@ export function SeriesPage() {
             <div className="catalog-chips" role="group" aria-label="Filtrar por género">
               <button
                 type="button"
-                className={`catalog-chip${selectedGenre === 'all' ? ' is-active' : ''}`}
-                aria-pressed={selectedGenre === 'all'}
-                onClick={() => setSelectedGenre('all')}
+                className={`catalog-chip${selectedGenre === 'all' && quickFilter === 'none' ? ' is-active' : ''}`}
+                aria-pressed={selectedGenre === 'all' && quickFilter === 'none'}
+                onClick={() => {
+                  setSelectedGenre('all');
+                  setQuickFilter('none');
+                }}
               >
                 Todos
+              </button>
+              <button
+                type="button"
+                className={`catalog-chip${quickFilter === 'recent' ? ' is-active' : ''}`}
+                aria-pressed={quickFilter === 'recent'}
+                onClick={() => setQuickFilter((f) => (f === 'recent' ? 'none' : 'recent'))}
+              >
+                Estrenos 2025+
+              </button>
+              <button
+                type="button"
+                className={`catalog-chip${quickFilter === 'top' ? ' is-active' : ''}`}
+                aria-pressed={quickFilter === 'top'}
+                onClick={() => setQuickFilter((f) => (f === 'top' ? 'none' : 'top'))}
+              >
+                ★ Mejor valoradas (8+)
               </button>
               {genres.map((genre) => (
                 <button
