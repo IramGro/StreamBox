@@ -284,40 +284,57 @@ export function PlayerPage() {
     );
   }
 
+  const isIOS = isIOSDevice();
+  const streamUrl = content?.streamUrl || '';
+  const encodedStreamUrl = encodeURIComponent(streamUrl);
+  const externalPlayers = [
+    { name: 'VLC', href: `vlc-x-callback://x-callback-url/stream?url=${encodedStreamUrl}` },
+    { name: 'Outplayer', href: `outplayer://${streamUrl}` },
+    { name: 'Infuse', href: `infuse://x-callback-url/play?url=${encodedStreamUrl}` },
+  ];
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(streamUrl);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2500);
+    } catch {
+      window.prompt('Copia este enlace:', streamUrl);
+    }
+  };
+
   // Safari on iPhone/iPad cannot decode Matroska at all. Detect it up front
   // instead of leaving the user on a black screen until the media element
-  // reports an error, and offer the direct stream URL for VLC.
-  const isIOSMkv = Boolean(content?.streamUrl && /\.mkv(\?|$)/i.test(content.streamUrl) && isIOSDevice());
-  const mkvOnIOS = Boolean(error && content?.streamUrl && /\.mkv(\?|$)/i.test(content.streamUrl) && isIOSDevice());
+  // reports an error, and offer external players (VLC, Outplayer, Infuse).
+  const isIOSMkv = Boolean(streamUrl && /\.mkv(\?|$)/i.test(streamUrl) && isIOS);
+  const mkvOnIOS = Boolean(error && streamUrl && /\.mkv(\?|$)/i.test(streamUrl) && isIOS);
 
   if (error || !content || isIOSMkv) {
     return (
       <div style={styles.errorContainer}>
         {mkvOnIOS || isIOSMkv ? (
           <>
-            <h2>Formato MKV no compatible con iPhone/iPad</h2>
-            <p>Safari no puede reproducir archivos MKV. El audio y los subtítulos sí funcionan en otros dispositivos.</p>
-            <p>Puedes ver este título en VLC copiando el enlace:</p>
-            <button
-              style={styles.backButton}
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(content?.streamUrl || '');
-                  setLinkCopied(true);
-                } catch {
-                  window.prompt('Copia este enlace para VLC:', content?.streamUrl || '');
-                }
-              }}
-            >
-              {linkCopied ? 'Enlace copiado' : 'Copiar enlace'}
-            </button>
-            <a
-              href={`vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(content?.streamUrl || '')}`}
-              style={{ ...styles.backButton, display: 'inline-block', textDecoration: 'none', marginLeft: '0.5rem' }}
-            >
-              Abrir en VLC
-            </a>
-            <p style={styles.iosHint}>Si tienes VLC instalado, pulsa "Abrir en VLC". Si no, copia el enlace y pégalo en VLC → Red → Abrir flujo de red.</p>
+            <h2>Abrir en reproductor externo</h2>
+            <p style={styles.iosHint}>
+              Safari en iPhone/iPad no soporta archivos MKV ni selección de múltiples audios/subtítulos. Ábrelo directamente en tu app favorita:
+            </p>
+            <div style={styles.externalActions}>
+              {externalPlayers.map((app) => (
+                <a
+                  key={app.name}
+                  href={app.href}
+                  style={styles.externalBtnPrimary}
+                >
+                  Abrir en {app.name}
+                </a>
+              ))}
+              <button style={styles.externalBtnGhost} onClick={handleCopyLink}>
+                {linkCopied ? '¡Enlace copiado!' : 'Copiar enlace'}
+              </button>
+            </div>
+            <p style={styles.iosHint}>
+              VLC y Outplayer son gratis en la App Store y soportan múltiples audios y subtítulos.
+            </p>
           </>
         ) : (
           <>
@@ -359,6 +376,23 @@ export function PlayerPage() {
           onBack={() => navigate(-1)}
         />
       </div>
+
+      {/* External player bar for iOS (audio/subtitle tracks in VLC, Outplayer, Infuse) */}
+      {isIOS && streamUrl && !isTVMode && (
+        <div style={styles.iosExternalBar}>
+          <span style={styles.iosExternalLabel}>¿Sin audio o subtítulos? Abrir en:</span>
+          <div style={styles.iosExternalButtons}>
+            {externalPlayers.map((app) => (
+              <a key={app.name} href={app.href} style={styles.iosExternalChip}>
+                {app.name}
+              </a>
+            ))}
+            <button type="button" onClick={handleCopyLink} style={styles.iosExternalChipGhost}>
+              {linkCopied ? 'Copiado' : 'Copiar URL'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Resume prompt */}
       {shouldResume && !isTVMode && (
@@ -488,9 +522,91 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: 'pointer'
   },
   iosHint: {
-    fontSize: '0.85rem',
+    fontSize: '0.88rem',
     color: '#aaa',
-    maxWidth: '320px'
+    maxWidth: '360px',
+    lineHeight: 1.5
+  },
+  externalActions: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.65rem',
+    width: '100%',
+    maxWidth: '280px',
+    margin: '0.5rem 0'
+  },
+  externalBtnPrimary: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '44px',
+    padding: '0 1.25rem',
+    background: '#e50914',
+    color: '#fff',
+    borderRadius: '999px',
+    fontWeight: 600,
+    fontSize: '0.92rem',
+    textDecoration: 'none'
+  },
+  externalBtnGhost: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '44px',
+    padding: '0 1.25rem',
+    background: 'rgba(255, 255, 255, 0.1)',
+    color: '#fff',
+    border: '1px solid rgba(255, 255, 255, 0.18)',
+    borderRadius: '999px',
+    fontWeight: 600,
+    fontSize: '0.92rem',
+    cursor: 'pointer'
+  },
+  iosExternalBar: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.6rem',
+    padding: '0.9rem 1rem',
+    background: '#0d0d10',
+    borderBottom: '1px solid rgba(255, 255, 255, 0.08)'
+  },
+  iosExternalLabel: {
+    fontSize: '0.78rem',
+    color: '#a1a1aa',
+    fontWeight: 500
+  },
+  iosExternalButtons: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '0.5rem'
+  },
+  iosExternalChip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '36px',
+    padding: '0 14px',
+    borderRadius: '999px',
+    background: 'rgba(229, 9, 20, 0.16)',
+    border: '1px solid rgba(229, 9, 20, 0.4)',
+    color: '#fff',
+    fontSize: '0.82rem',
+    fontWeight: 600,
+    textDecoration: 'none'
+  },
+  iosExternalChipGhost: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '36px',
+    padding: '0 14px',
+    borderRadius: '999px',
+    background: 'rgba(255, 255, 255, 0.08)',
+    border: '1px solid rgba(255, 255, 255, 0.14)',
+    color: '#d4d4d8',
+    fontSize: '0.82rem',
+    fontWeight: 600,
+    cursor: 'pointer'
   },
   playerWrapper: {
     position: 'relative',
