@@ -34,6 +34,14 @@ interface GlobalSearchModalProps {
   onClose: () => void;
 }
 
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
 export function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModalProps) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -74,28 +82,46 @@ export function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModalProps) {
   }, [isOpen, onClose]);
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeText(query);
     if (!q) return { movies: [], series: [], live: [] };
+    const tokens = q.split(/\s+/).filter(Boolean);
 
-    const movies: UIContentItem[] = [];
-    const series: UIContentItem[] = [];
-    const live: UIContentItem[] = [];
+    const scoreItem = (item: UIContentItem): number => {
+      const name = normalizeText(item.name || '');
+      const extra = normalizeText([item.group || '', ...(item.genres || [])].join(' '));
+      const combined = `${name} ${extra}`;
+
+      if (!tokens.every((t) => combined.includes(t))) return 0;
+      if (name === q) return 100;
+      if (name.startsWith(q)) return 80;
+      if (tokens.every((t) => name.includes(t))) return 60;
+      return 30;
+    };
+
+    const movies: Array<{ item: UIContentItem; score: number }> = [];
+    const series: Array<{ item: UIContentItem; score: number }> = [];
+    const live: Array<{ item: UIContentItem; score: number }> = [];
 
     for (const item of allItems) {
-      const match =
-        item.name.toLowerCase().includes(q) ||
-        item.group?.toLowerCase().includes(q) ||
-        item.genres?.some((g) => g.toLowerCase().includes(q));
-      if (!match) continue;
+      const score = scoreItem(item);
+      if (score === 0) continue;
 
-      if (item.type === 'movie' && movies.length < 8) movies.push(item);
-      else if (item.type === 'series' && series.length < 8) series.push(item);
-      else if (item.type === 'live' && live.length < 8) live.push(item);
-
-      if (movies.length >= 8 && series.length >= 8 && live.length >= 8) break;
+      if (item.type === 'movie') movies.push({ item, score });
+      else if (item.type === 'series') series.push({ item, score });
+      else if (item.type === 'live') live.push({ item, score });
     }
 
-    return { movies, series, live };
+    const top = (arr: Array<{ item: UIContentItem; score: number }>) =>
+      arr
+        .sort((a, b) => b.score - a.score || (b.item.year || 0) - (a.item.year || 0))
+        .slice(0, 10)
+        .map((x) => x.item);
+
+    return {
+      movies: top(movies),
+      series: top(series),
+      live: top(live),
+    };
   }, [query, allItems]);
 
   const totalResults = results.movies.length + results.series.length + results.live.length;
