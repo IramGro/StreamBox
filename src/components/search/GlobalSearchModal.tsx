@@ -52,15 +52,25 @@ export function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModalProps) {
 
   useEffect(() => {
     if (!isOpen) return;
-    setTimeout(() => inputRef.current?.focus(), 40);
+    inputRef.current?.focus();
 
     if (allItems.length > 0) return;
     let cancelled = false;
     setLoading(true);
-    storage.content
-      .getAll({ type: ['movie', 'series', 'live'], pageSize: 30000 })
-      .then((res) => {
-        if (!cancelled) setAllItems(filterParentalItems(res.items as UIContentItem[]));
+    Promise.all([
+      storage.content.getAll({ type: ['movie'], pageSize: 30000 }),
+      storage.content.getAll({ type: ['series'], pageSize: 5000 }),
+      storage.content.getAll({ type: ['live'], pageSize: 5000 }),
+    ])
+      .then(([moviesRes, seriesRes, liveRes]) => {
+        if (!cancelled) {
+          const combined = [
+            ...(moviesRes.items as UIContentItem[]),
+            ...(seriesRes.items as UIContentItem[]),
+            ...(liveRes.items as UIContentItem[]),
+          ];
+          setAllItems(filterParentalItems(combined));
+        }
       })
       .catch((err) => console.error('Global search load error:', err))
       .finally(() => {
@@ -158,19 +168,30 @@ export function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModalProps) {
           <SearchIcon size={18} className="global-search-icon" />
           <input
             ref={inputRef}
-            type="search"
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
+            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar películas, series o canales..."
             aria-label="Buscar en todo el catálogo"
           />
           {query && (
-            <button type="button" className="global-search-clear" onClick={() => setQuery('')} aria-label="Limpiar">
+            <button
+              type="button"
+              className="global-search-clear"
+              onClick={() => {
+                setQuery('');
+                inputRef.current?.focus();
+              }}
+              aria-label="Limpiar búsqueda"
+            >
               <CloseIcon size={14} />
             </button>
           )}
-          <button type="button" className="global-search-close" onClick={onClose} aria-label="Cerrar búsqueda">
-            <CloseIcon size={18} />
+          <button type="button" className="global-search-cancel" onClick={onClose}>
+            Cancelar
           </button>
         </div>
 

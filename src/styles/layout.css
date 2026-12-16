@@ -602,16 +602,24 @@
   appearance: none;
 }
 
-.global-search-clear,
-.global-search-close {
+.global-search-clear {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
   color: #cfcfd8;
+  cursor: pointer;
+}
+
+.global-search-cancel {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  color: #ff4a54;
+  font-size: 0.85rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
