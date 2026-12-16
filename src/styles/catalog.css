@@ -95,12 +95,12 @@
 
 .catalog-hero-art {
   position: absolute;
-  inset: -6% -4%;
+  inset: 0;
   z-index: 0;
   background-size: cover;
-  background-position: center 22%;
-  filter: blur(10px) saturate(1.08) brightness(0.42);
-  transform: scale(1.06);
+  background-position: center 20%;
+  filter: saturate(1.08) brightness(0.58);
+  transform: scale(1.02);
 }
 
 .catalog-hero::after {
@@ -2065,23 +2065,33 @@
   }
 }
 
+@media (max-width: 1023px) {
+  .catalog-hero {
+    margin-top: -68px;
+  }
+
+  .catalog-hero-inner {
+    padding-top: 96px;
+  }
+}
+
 @media (max-width: 767px) {
   .catalog-page {
     padding-bottom: 64px;
   }
 
   .catalog-hero {
-    min-height: 300px;
+    min-height: 340px;
   }
 
   .catalog-hero::after {
     background:
-      linear-gradient(180deg, rgba(5, 5, 6, 0.55) 0%, rgba(5, 5, 6, 0.2) 32%, rgba(5, 5, 6, 0.88) 72%, #050506 100%),
+      linear-gradient(180deg, rgba(5, 5, 6, 0.45) 0%, rgba(5, 5, 6, 0.18) 32%, rgba(5, 5, 6, 0.88) 76%, #050506 100%),
       radial-gradient(90% 70% at 75% 20%, rgba(229, 9, 20, 0.13), transparent 65%);
   }
 
   .catalog-hero-inner {
-    padding-top: 54px;
+    padding-top: 96px;
     padding-bottom: 38px;
   }
 
