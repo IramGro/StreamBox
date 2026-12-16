@@ -1,6 +1,7 @@
 // STREAMBOX - Robust Image Component with Fallbacks
 
 import React, { useState, useEffect } from 'react';
+import { proxyXtreamUrl } from '../../services/xtream/proxy';
 
 interface ImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src?: string;
@@ -30,7 +31,10 @@ export function RobustImage({
   onLoad,
   ...props
 }: ImageProps) {
-  const [currentSrc, setCurrentSrc] = useState<string | undefined>(src);
+  const resolvedSrc = src ? proxyXtreamUrl(src) : undefined;
+  const resolvedFallback = fallbackSrc ? proxyXtreamUrl(fallbackSrc) : undefined;
+
+  const [currentSrc, setCurrentSrc] = useState<string | undefined>(resolvedSrc);
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isPlaceholder, setIsPlaceholder] = useState(false);
@@ -41,8 +45,8 @@ export function RobustImage({
     setIsPlaceholder(true);
     
     // Try fallback if available and not already tried
-    if (fallbackSrc && currentSrc !== fallbackSrc) {
-      setCurrentSrc(fallbackSrc);
+    if (resolvedFallback && currentSrc !== resolvedFallback) {
+      setCurrentSrc(resolvedFallback);
       setHasError(false);
       setIsPlaceholder(false);
       return;
@@ -61,14 +65,14 @@ export function RobustImage({
   
   // Reset when src changes
   React.useEffect(() => {
-    setCurrentSrc(src);
+    setCurrentSrc(resolvedSrc);
     setHasError(false);
     setIsPlaceholder(false);
     setIsLoading(true);
-  }, [src]);
+  }, [resolvedSrc]);
   
   // If we have an error and no fallback, show placeholder
-  if (isPlaceholder || (!currentSrc && !fallbackSrc)) {
+  if (isPlaceholder || (!currentSrc && !resolvedFallback)) {
     return (
       <div 
         className={`image-placeholder ${className}`}
@@ -91,6 +95,7 @@ export function RobustImage({
   return (
     <img
       src={currentSrc}
+      referrerPolicy="no-referrer"
       className={`${className} ${isLoading ? 'loading' : ''} ${hasError ? 'error' : ''}`}
       style={{
         opacity: isLoading ? 0.5 : 1,
