@@ -25,13 +25,18 @@ export function FavoritesWatchlistPage() {
 
   const loadData = async () => {
     try {
-      const [favData, watchData, contentData] = await Promise.all([
+      const [favData, watchData] = await Promise.all([
         storage.favorites.getAll(),
         storage.watchlist.getAll(),
-        storage.content.getAll({ pageSize: 1000 })
       ]);
 
-      const contentMap = new Map(contentData.items.map(c => [c.id, c]));
+      const uniqueIds = Array.from(
+        new Set([...favData.map((f) => f.contentId), ...watchData.map((w) => w.contentId)])
+      );
+      const resolved = await Promise.all(uniqueIds.map((id) => storage.content.getById(id)));
+      const contentMap = new Map(
+        resolved.filter((c): c is UIContentItem => Boolean(c)).map((c) => [c.id, c])
+      );
 
       const favItems = favData
         .map(f => contentMap.get(f.contentId))
@@ -132,111 +137,114 @@ export function FavoritesWatchlistPage() {
   }
 
   return (
-    <div className="catalog-page">
-      <header className="catalog-toolbar" role="toolbar">
-        <div className="catalog-toolbar-main">
-          <h1 className="catalog-title">
-            {activeTab === 'favorites' ? 'Favoritos' : 'Lista para ver'}
-          </h1>
-          <div className="view-toggle" role="group" aria-label="Modo de vista">
+    <div className="catalog-page providers-page">
+      <div className="catalog-body">
+        <header className="catalog-toolbar providers-toolbar" role="toolbar">
+          <div className="catalog-toolbar-main">
+            <h1 className="catalog-title providers-title">
+              {activeTab === 'favorites' ? 'Favoritos' : 'Lista para ver'}
+            </h1>
+            <div className="catalog-view" role="group" aria-label="Modo de vista">
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'grid' ? ' is-active' : ''}`}
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+                <span>Cuadrícula</span>
+              </button>
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'list' ? ' is-active' : ''}`}
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <line x1="8" y1="6" x2="21" y2="6" />
+                  <line x1="8" y1="12" x2="21" y2="12" />
+                  <line x1="8" y1="18" x2="21" y2="18" />
+                </svg>
+                <span>Lista</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="catalog-toolbar-filters">
+            <label className="catalog-select">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="catalog-select-icon">
+                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+              </svg>
+              <select
+                value={filterType}
+                onChange={(event) => setFilterType(event.target.value as any)}
+                aria-label="Filtrar por tipo"
+              >
+                <option value="all">Todo</option>
+                <option value="movie">Películas</option>
+                <option value="series">Series</option>
+                <option value="episode">Episodios</option>
+                <option value="live">TV en vivo</option>
+              </select>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="catalog-select-chevron">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </label>
+
+            <span className="catalog-results" aria-live="polite">
+              <strong>{filteredItems.length.toLocaleString('es-ES')}</strong> items
+            </span>
+          </div>
+
+          {/* Tab Switcher */}
+          <div className="tab-switcher">
             <button
               type="button"
-              className={`catalog-view-btn${viewMode === 'grid' ? ' is-active' : ''}`}
-              aria-pressed={viewMode === 'grid'}
-              onClick={() => setViewMode('grid')}
+              className={`tab-btn${activeTab === 'favorites' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('favorites')}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="2" y="6" width="20" height="10" rx="2" />
-                <polyline points="17 2 12 7 7 2" />
-              </svg>
-              <span>Cuadrícula</span>
+              Favoritos <span className="tab-count">{favorites.length}</span>
             </button>
             <button
               type="button"
-              className={`catalog-view-btn${viewMode === 'list' ? ' is-active' : ''}`}
-              aria-pressed={viewMode === 'list'}
-              onClick={() => setViewMode('list')}
+              className={`tab-btn${activeTab === 'watchlist' ? ' is-active' : ''}`}
+              onClick={() => setActiveTab('watchlist')}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="8" y1="6" x2="21" y2="6" />
-                <line x1="8" y1="12" x2="21" y2="12" />
-                <line x1="8" y1="18" x2="21" y2="18" />
-              </svg>
-              <span>Lista</span>
+              Lista para ver <span className="tab-count">{watchlist.length}</span>
             </button>
           </div>
-        </div>
+        </header>
 
-        <div className="catalog-toolbar-filters">
-          <label className="catalog-select">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="catalog-select-icon">
-              <path d="M18 6L6 18m6-8v12a2 2 0 0 0 4 0V6a2 2 0 0 0-4 0z" />
-              <line x1="6" y1="6" x2="6.01" y2="6" />
-            </svg>
-            <select
-              value={filterType}
-              onChange={(event) => setFilterType(event.target.value as any)}
-              aria-label="Filtrar por tipo"
-            >
-              <option value="all">Todo</option>
-              <option value="movie">Películas</option>
-              <option value="series">Series</option>
-              <option value="episode">Episodios</option>
-              <option value="live">TV en vivo</option>
-            </select>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="catalog-select-chevron">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </label>
-
-          <span className="catalog-results" aria-live="polite">
-            <strong>{filteredItems.length.toLocaleString('es-ES')}</strong> items
-          </span>
-        </div>
-      </header>
-
-      {/* Tab Switcher */}
-      <div className="tab-switcher">
-        <button
-          type="button"
-          className={`tab-btn${activeTab === 'favorites' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('favorites')}
-        >
-          Favoritos <span className="tab-count">{favorites.length}</span>
-        </button>
-        <button
-          type="button"
-          className={`tab-btn${activeTab === 'watchlist' ? ' is-active' : ''}`}
-          onClick={() => setActiveTab('watchlist')}
-        >
-          Lista para ver <span className="tab-count">{watchlist.length}</span>
-        </button>
-      </div>
-
-      {filteredItems.length === 0 ? (
-        <div className="catalog-empty catalog-empty--page">
-          <div className="catalog-empty-icon">
-            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        {filteredItems.length === 0 ? (
+          <div className="catalog-empty">
+            <div className="catalog-empty-icon">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                {activeTab === 'favorites' ? (
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                ) : (
+                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                )}
+              </svg>
+            </div>
+            <h2>
+              {activeTab === 'favorites' ? 'Sin favoritos' : 'Lista para ver vacía'}
+            </h2>
+            <p>
               {activeTab === 'favorites'
-                ? '<path d="M17.5 1a.3.3 0 0 1 .132.016l3 2a.3.3 0 0 0 .447 0l3-2a.3.3 0 0 1 .447-.132l1.82 2.4a.3.3 0 0 0 .447.132l2.23 1.49a.3.3 0 0 1 .132.447l-1.5 2.6a.3.3 0 0 0 .132.447l2.23 1.49a.3.3 0 0 1 .132.447l-1.5 2.6a.3.3 0 0 0 .132.447l2.23 1.49a.3.3 0 0 1-.132.447l-3 2a.3.3 0 0 1-.447 0l-3-2a.3.3 0 0 0-.447 0l-1.82 2.4a.3.3 0 0 1-.447-.132l-2.23-1.49a.3.3 0 0 0-.132-.447l1.5-2.6a.3.3 0 0 0-.132-.447l-2.23-1.49a.3.3 0 0 1-.132-.447l-1.5-2.6a.3.3 0 0 1-.132-.447l-2.23-1.49a.3.3 0 0 1 .132-.447l1.5-2.6a.3.3 0 0 0 .132-.447l-2.23-1.49z" fill="currentColor" />'
-                : '<path d="M12 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" fill="currentColor"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2v0a2 2 0 0 1-2-2v0a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2v0a2 2 0 0 1 2 2v0a2 2 0 0 1 2 2v1a2 2 0 0 0 2-2v0a2 2 0 0 0 2-2v-1a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33v0a1.65 1.65 0 0 0-.33 1.82v.07l-.06.07a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.07a1.65 1.65 0 0 0 1.82-.33h0a1.65 1.65 0 0 0 1-1.51V12a2 2 0 0 1 2-2v0a2 2 0 0 1 2 2v0a2 2 0 0 1 2 2v1a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2v-1a1.65 1.65 0 0 0-.33-1.82z" fill="currentColor" />'
-              }
-            </svg>
+                ? 'Toca el corazón en cualquier película o serie para guardarla aquí'
+                : 'Añade contenido a tu lista para ver más tarde'}
+            </p>
+            <Link to="/movies" className="catalog-reset-btn">
+              Explorar contenido
+            </Link>
           </div>
-          <h2>
-            {activeTab === 'favorites' ? 'Sin favoritos' : 'Lista para ver vacía'}
-          </h2>
-          <p>
-            {activeTab === 'favorites'
-              ? 'Marca contenido con la estrella para guardarlo aquí'
-              : 'Añade contenido a tu lista para ver más tarde'}
-          </p>
-          <Link to="/" className="catalog-reset-btn">
-            Explorar contenido
-          </Link>
-        </div>
-      ) : (
-        <div className="catalog-body">
+        ) : (
+          <>
           {viewMode === 'grid' ? (
             <div className="catalog-grid" role="list">
               {filteredItems.map((content) => (
@@ -268,8 +276,9 @@ export function FavoritesWatchlistPage() {
               ))}
             </div>
           )}
-        </div>
+        </>
       )}
+      </div>
     </div>
   );
 }

@@ -614,6 +614,46 @@
   font-weight: 700;
 }
 
+.catalog-fav-btn {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 8, 10, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #e4e4ec;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.catalog-fav-btn:hover {
+  transform: scale(1.1);
+  background: rgba(229, 9, 20, 0.25);
+  border-color: rgba(255, 59, 69, 0.5);
+  color: #ff4a54;
+}
+
+.catalog-fav-btn.is-active {
+  background: linear-gradient(135deg, #ff2d38 0%, #b6060f 100%);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(229, 9, 20, 0.45);
+}
+
+.catalog-fav-btn--inline {
+  position: static;
+  flex: 0 0 auto;
+}
+
 .catalog-card-play {
   position: absolute;
   inset: 0;

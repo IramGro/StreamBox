@@ -1,8 +1,29 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UIContentItem } from '../../models';
 import { PosterImage } from '../ui/Image';
 import { PlayIcon, StarIcon } from '../ui/Icons';
+import { storage } from '../../services/storage';
+
+let favoriteIdsPromise: Promise<Set<string>> | null = null;
+let favoriteIdsSet: Set<string> | null = null;
+
+function loadFavoriteIds(): Promise<Set<string>> {
+  if (favoriteIdsSet) return Promise.resolve(favoriteIdsSet);
+  if (!favoriteIdsPromise) {
+    favoriteIdsPromise = storage.favorites
+      .getAll()
+      .then((list) => {
+        favoriteIdsSet = new Set(list.map((f) => f.contentId));
+        return favoriteIdsSet;
+      })
+      .catch(() => {
+        favoriteIdsSet = new Set();
+        return favoriteIdsSet;
+      });
+  }
+  return favoriteIdsPromise;
+}
 
 interface MediaCardProps {
   item: UIContentItem;
@@ -18,8 +39,44 @@ interface MediaCardProps {
  * The parent decides the destination and the metadata shown under the title.
  */
 export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: MediaCardProps) {
+  const [isFav, setIsFav] = useState<boolean>(() => favoriteIdsSet?.has(item.id) ?? false);
   const hasRating = typeof item.rating === 'number' && item.rating > 0;
   const tags = (item.genres || []).filter(Boolean).slice(0, 3);
+
+  useEffect(() => {
+    let active = true;
+    loadFavoriteIds().then((set) => {
+      if (active) setIsFav(set.has(item.id));
+    });
+    return () => {
+      active = false;
+    };
+  }, [item.id]);
+
+  const toggleFavorite = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = !isFav;
+    setIsFav(next);
+    try {
+      if (next) {
+        await storage.favorites.add({
+          id: `fav_${item.id}`,
+          contentId: item.id,
+          providerId: item.providerId,
+          contentType: item.type,
+          addedAt: Date.now(),
+        });
+        favoriteIdsSet?.add(item.id);
+      } else {
+        await storage.favorites.remove(item.id);
+        favoriteIdsSet?.delete(item.id);
+      }
+    } catch (err) {
+      console.error('Error toggling favorite:', err);
+      setIsFav(!next);
+    }
+  };
 
   if (mode === 'list') {
     return (
@@ -53,6 +110,16 @@ export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: 
           )}
         </div>
 
+        <button
+          type="button"
+          className={`catalog-fav-btn catalog-fav-btn--inline${isFav ? ' is-active' : ''}`}
+          onClick={toggleFavorite}
+          aria-label={isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+          aria-pressed={isFav}
+        >
+          {isFav ? '♥' : '♡'}
+        </button>
+
         <span className="catalog-list-play" aria-hidden="true">
           <PlayIcon size={16} />
         </span>
@@ -73,6 +140,16 @@ export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: 
             {item.rating!.toFixed(1)}
           </span>
         )}
+
+        <button
+          type="button"
+          className={`catalog-fav-btn${isFav ? ' is-active' : ''}`}
+          onClick={toggleFavorite}
+          aria-label={isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+          aria-pressed={isFav}
+        >
+          {isFav ? '♥' : '♡'}
+        </button>
 
         <span className="catalog-card-play" aria-hidden="true">
           <span>

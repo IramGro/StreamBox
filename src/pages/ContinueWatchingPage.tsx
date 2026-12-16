@@ -23,16 +23,17 @@ export function ContinueWatchingPage() {
 
   const loadContinueWatching = async () => {
     try {
-      const [progressData, contentData] = await Promise.all([
-        storage.progress.getAll(),
-        storage.content.getAll({ pageSize: 1000 })
-      ]);
+      const progressData = await storage.progress.getAll();
+      const activeProgress = progressData.filter((p) => p.percentage > 0 && p.percentage < 95);
+      const resolved = await Promise.all(
+        activeProgress.map((p) => storage.content.getById(p.contentId))
+      );
+      const contentMap = new Map(
+        resolved.filter((c): c is UIContentItem => Boolean(c)).map((c) => [c.id, c])
+      );
 
-      const contentMap = new Map(contentData.items.map(c => [c.id, c]));
-
-      const filtered = progressData
-        .filter((p): p is ProgressWithContent => p.percentage > 0 && p.percentage < 95)
-        .map((p) => ({
+      const filtered = activeProgress
+        .map((p): ProgressWithContent => ({
           ...p,
           content: contentMap.get(p.contentId),
         }))
@@ -121,11 +122,12 @@ export function ContinueWatchingPage() {
   }
 
   return (
-    <div className="catalog-page">
-      <header className="catalog-toolbar" role="toolbar">
-        <div className="catalog-toolbar-main">
-          <h1 className="catalog-title">Continuar viendo</h1>
-          <div className="view-toggle" role="group" aria-label="Modo de vista">
+    <div className="catalog-page providers-page">
+      <div className="catalog-body">
+        <header className="catalog-toolbar providers-toolbar" role="toolbar">
+          <div className="catalog-toolbar-main">
+            <h1 className="catalog-title providers-title">Continuar viendo</h1>
+            <div className="catalog-view" role="group" aria-label="Modo de vista">
             <button
               type="button"
               className={`catalog-view-btn${viewMode === 'grid' ? ' is-active' : ''}`}
@@ -239,7 +241,7 @@ export function ContinueWatchingPage() {
           </Link>
         </div>
       ) : (
-        <div className="catalog-body">
+        <>
           {viewMode === 'grid' ? (
             <div className="catalog-grid">
               {filteredItems.map((item) => (
@@ -263,9 +265,9 @@ export function ContinueWatchingPage() {
               ))}
             </div>
           )}
-        </div>
+        </>
       )}
-
+      </div>
     </div>
   );
 }
