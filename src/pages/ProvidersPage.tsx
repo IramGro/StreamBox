@@ -208,46 +208,46 @@ export function ProvidersPage() {
   }
 
   return (
-    <div className="catalog-page">
-      <header className="catalog-toolbar" role="toolbar">
-        <div className="catalog-toolbar-main">
-          <h1 className="catalog-title">Proveedores</h1>
-          <button
-            type="button"
-            className="catalog-btn catalog-btn--ghost"
-            onClick={() => openModal()}
-          >
-            + Agregar proveedor
-          </button>
-        </div>
-
-        {error && (
-          <div className="catalog-error-banner" role="alert">
-            {error}
+    <div className="catalog-page providers-page">
+      <div className="catalog-body">
+        <header className="catalog-toolbar providers-toolbar" role="toolbar">
+          <div className="catalog-toolbar-main">
+            <h1 className="catalog-title providers-title">Proveedores</h1>
+            <button
+              type="button"
+              className="catalog-btn catalog-btn--primary providers-add-btn"
+              onClick={() => openModal()}
+            >
+              + Agregar proveedor
+            </button>
           </div>
-        )}
-      </header>
 
-      {providers.length === 0 ? (
-        <div className="catalog-empty catalog-empty--page">
-          <div className="catalog-empty-icon">
-            <ProvidersIcon size={64} />
+          {error && (
+            <div className="catalog-error-banner" role="alert">
+              {error}
+            </div>
+          )}
+        </header>
+
+        {providers.length === 0 ? (
+          <div className="catalog-empty">
+            <div className="catalog-empty-icon">
+              <ProvidersIcon size={40} />
+            </div>
+            <h2>Sin proveedores configurados</h2>
+            <p>
+              Agrega un proveedor M3U/M3U8 o Xtream Codes para empezar a ver contenido.
+            </p>
+            <button
+              type="button"
+              className="catalog-btn catalog-btn--primary"
+              onClick={() => openModal()}
+            >
+              + Agregar primer proveedor
+            </button>
           </div>
-          <h2>Sin proveedores configurados</h2>
-          <p>
-            Agrega un proveedor M3U/M3U8 o Xtream Codes para empezar a ver contenido.
-          </p>
-          <button
-            type="button"
-            className="catalog-btn catalog-btn--ghost"
-            onClick={() => openModal()}
-          >
-            + Agregar primer proveedor
-          </button>
-        </div>
-      ) : (
-        <div className="catalog-body">
-          <div className="catalog-grid">
+        ) : (
+          <div className="providers-grid">
             {providers.map((provider) => (
               <ProviderCard
                 key={provider.id}
@@ -259,8 +259,8 @@ export function ProvidersPage() {
               />
             ))}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Sync Progress Modal */}
       {syncingProvider && (
