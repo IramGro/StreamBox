@@ -163,15 +163,6 @@ interface PlaybackProgress {
 }
 ```
 
-## Próximos pasos (Roadmap)
-
-- [ ] Fase 1: MVP funcional (importación, catálogo, player básico)
-- [ ] Fase 2: Experiencia premium (Home Netflix, carruseles, detalles)
-- [ ] Fase 3: Reproductor avanzado (velocidades, audio, subs, calidad)
-- [ ] Fase 4: TV y EPG (guía programación, remote navigation)
-- [ ] Fase 5: Compatibilidad (Safari, Samsung TV, PWA)
-- [ ] Fase 6: Optimización (rendimiento, seguridad, tests, docs)
-
 ## Licencia
 
 MIT License - Ver LICENSE para detalles.
