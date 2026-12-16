@@ -50,37 +50,35 @@ export function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModalProps) {
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState<string[]>(() => loadHistory());
 
+  const loadedRef = useRef(false);
+
   useEffect(() => {
     if (!isOpen) return;
     inputRef.current?.focus();
 
-    if (allItems.length > 0) return;
+    if (loadedRef.current) return;
     let cancelled = false;
     setLoading(true);
-    Promise.all([
-      storage.content.getAll({ type: ['movie'], pageSize: 30000 }),
-      storage.content.getAll({ type: ['series'], pageSize: 5000 }),
-      storage.content.getAll({ type: ['live'], pageSize: 5000 }),
-    ])
-      .then(([moviesRes, seriesRes, liveRes]) => {
-        if (!cancelled) {
-          const combined = [
-            ...(moviesRes.items as UIContentItem[]),
-            ...(seriesRes.items as UIContentItem[]),
-            ...(liveRes.items as UIContentItem[]),
-          ];
-          setAllItems(filterParentalItems(combined));
-        }
+    storage.content
+      .getAll({ pageSize: 50000 })
+      .then((res) => {
+        if (cancelled) return;
+        const items = (res.items as UIContentItem[]).filter(
+          (i) => i.type === 'movie' || i.type === 'series' || i.type === 'live'
+        );
+        loadedRef.current = true;
+        setAllItems(filterParentalItems(items));
+        setLoading(false);
       })
-      .catch((err) => console.error('Global search load error:', err))
-      .finally(() => {
+      .catch((err) => {
+        console.error('Global search load error:', err);
         if (!cancelled) setLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isOpen, allItems.length]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
