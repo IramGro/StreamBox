@@ -2,7 +2,7 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, HashRouter } from 'react-router-dom';
 import App from './App';
 import { initPWA } from './pwa/init';
 import './styles/global.css';
@@ -69,21 +69,39 @@ async function bootstrap() {
     const { storage } = await import('./services/storage');
     await storage.initialize();
 
-    // Initialize PWA
-    await initPWA();
+    const isFileProtocol = window.location.protocol === 'file:';
+
+    // Register Samsung Tizen TV remote keys if running as a Tizen TV app
+    const tizenInput = (window as any).tizen?.tvinputdevice;
+    if (tizenInput?.registerKey) {
+      ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaRewind', 'MediaFastForward', 'MediaStop'].forEach((key) => {
+        try {
+          tizenInput.registerKey(key);
+        } catch {
+          // ignore unsupported keys
+        }
+      });
+    }
+
+    // Initialize PWA (skip on Tizen file://)
+    if (!isFileProtocol) {
+      await initPWA();
+    }
 
     // Render app
     const root = ReactDOM.createRoot(
       document.getElementById('root')!
     );
 
+    const Router = isFileProtocol ? HashRouter : BrowserRouter;
+
     root.render(
       <React.StrictMode>
-        <BrowserRouter>
+        <Router>
           <ErrorBoundary>
             <App />
           </ErrorBoundary>
-        </BrowserRouter>
+        </Router>
       </React.StrictMode>
     );
   } catch (error) {

@@ -3,10 +3,13 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const isTizen = mode === 'tizen';
+  return {
+  base: isTizen ? './' : '/',
   plugins: [
     react(),
-    VitePWA({
+    ...(!isTizen ? [VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'icons/*.png'],
       manifest: {
@@ -138,7 +141,7 @@ export default defineConfig({
         enabled: true,
         type: 'module'
       }
-    })
+    })] : [])
   ],
   resolve: {
     alias: {
@@ -179,4 +182,5 @@ export default defineConfig({
     port: 3000,
     host: true
   }
+  };
 });
