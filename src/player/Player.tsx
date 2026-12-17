@@ -115,6 +115,7 @@ export function Player({
   onBack
 }: PlayerProps) {
   const { isTVMode } = useTVMode();
+  const isTizenTV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<any>(null);
@@ -323,13 +324,23 @@ export function Player({
         return;
       }
 
-      // In TV mode, let D-pad arrows navigate the player UI controls instead of hijacking them
+      // In TV mode, show controls on any D-pad/Enter key and let D-pad navigate buttons.
+      // When the progress bar itself is focused, Left/Right smoothly seek (-10s/+10s, or -30s/+30s if held).
       if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
         setTvInteractionTick((t) => t + 1);
         if (!showControls) {
           e.preventDefault();
           e.stopPropagation();
           setShowControls(true);
+          return;
+        }
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl?.dataset?.playerSeek === 'true' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          e.stopPropagation();
+          const step = e.repeat ? 30 : config.doubleTapSeek;
+          skip(e.key === 'ArrowRight' ? step : -step);
+          return;
         }
         return;
       }
@@ -380,7 +391,7 @@ export function Player({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [state.isPlaying, state.isFullscreen, state.volume, config.doubleTapSeek, isTVMode]);
+  }, [state.isPlaying, state.isFullscreen, state.volume, config.doubleTapSeek, isTVMode, showControls]);
 
   // Mouse/Touch handlers
   const handleMouseMove = useCallback(() => {
@@ -685,6 +696,7 @@ export function Player({
               >
                 <span style={styles.timeDisplay}>{formatTime(state.currentTime)}</span>
                 <div
+                  className="player-progress-hit"
                   style={styles.progressHitArea}
                   onPointerDown={(e) => {
                     e.stopPropagation();
@@ -711,6 +723,7 @@ export function Player({
                   </div>
                   <input
                     type="range"
+                    data-player-seek="true"
                     min={0}
                     max={state.duration > 0 && Number.isFinite(state.duration) ? state.duration : 0}
                     step={1}
@@ -763,8 +776,8 @@ export function Player({
 
               {/* Right controls */}
               <div style={{ ...styles.rightControls, ...(isCompact ? styles.rightControlsCompact : {}), ...(isNarrow ? styles.rightControlsNarrow : {}) }}>
-                {/* Volume: compact screens use device volume, keep mute */}
-                {isCompact ? (
+                {/* Volume: hidden on Tizen TV (physical remote controls TV volume) */}
+                {!isTizenTV && (isCompact ? (
                   <button 
                     style={buttonStyle}
                     onClick={toggleMute}
@@ -794,7 +807,7 @@ export function Player({
                       onMouseEnter={() => setShowControls(true)}
                     />
                   </div>
-                )}
+                ))}
 
                 {/* Quality (only for HLS with several levels) */}
                 {state.availableQualities.length > 1 && !isCompact && (
@@ -884,16 +897,18 @@ export function Player({
                   )}
                 </div>
 
-                {/* Fullscreen / PIP */}
-                <button 
-                  style={buttonStyle}
-                  onClick={toggleFullscreen}
-                  title={state.isFullscreen ? 'Salir pantalla completa' : 'Pantalla completa'}
-                  aria-label={state.isFullscreen ? 'Salir pantalla completa' : 'Pantalla completa'}
-                >
-                  {state.isFullscreen ? <FullscreenExitIcon size={iconSize} /> : <FullscreenIcon size={iconSize} />}
-                </button>
-                {config.enablePIP && !isCompact && (
+                {/* Fullscreen / PIP (hidden on Tizen TV since app is already fullscreen) */}
+                {!isTizenTV && (
+                  <button 
+                    style={buttonStyle}
+                    onClick={toggleFullscreen}
+                    title={state.isFullscreen ? 'Salir pantalla completa' : 'Pantalla completa'}
+                    aria-label={state.isFullscreen ? 'Salir pantalla completa' : 'Pantalla completa'}
+                  >
+                    {state.isFullscreen ? <FullscreenExitIcon size={iconSize} /> : <FullscreenIcon size={iconSize} />}
+                  </button>
+                )}
+                {!isTizenTV && config.enablePIP && !isCompact && (
                   <button 
                     style={buttonStyle}
                     onClick={togglePIP}

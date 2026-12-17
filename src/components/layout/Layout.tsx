@@ -136,7 +136,9 @@ export function Layout({ children }: LayoutProps) {
       }
       if (activeTag === 'SELECT' && e.key === 'Enter') return;
       e.preventDefault();
-      const scope = document.querySelector('.app-shell') as HTMLElement || document.body;
+      // If a modal is open, trap D-pad focus inside the modal so it never jumps to elements behind it
+      const openModal = document.querySelector<HTMLElement>('.modal, .global-search-modal');
+      const scope = openModal || (document.querySelector('.app-shell') as HTMLElement) || document.body;
       switch (e.key) {
         case 'ArrowUp':
           focusDirectional(scope, 'up');

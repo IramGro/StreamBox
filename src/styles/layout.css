@@ -419,6 +419,12 @@
   border-color: transparent !important;
 }
 
+.tv-mode .player-progress-hit:focus-within {
+  outline: 3px solid #e50914 !important;
+  outline-offset: 2px !important;
+  border-radius: 8px;
+}
+
 .tv-mode .app-nav-link:focus {
   background: rgba(229, 9, 20, 0.28);
   color: #fff;
