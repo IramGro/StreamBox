@@ -508,6 +508,16 @@ html.tizen-tv .catalog-chips {
   display: none !important;
 }
 
+html.tizen-tv .catalog-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 180px 290px;
+}
+
+html.tizen-tv .live-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 220px 160px;
+}
+
 /* ---------------- Desktop ---------------- */
 
 @media (min-width: 1024px) {

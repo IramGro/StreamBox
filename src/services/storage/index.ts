@@ -138,7 +138,7 @@ const storage = {
           if (aVal > bVal) return 1 * order;
           return 0;
         });
-      } else {
+      } else if (!options.pageSize || options.pageSize < 5000) {
         items.sort((a, b) => a.name.localeCompare(b.name));
       }
 
