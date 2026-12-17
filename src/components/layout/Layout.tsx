@@ -177,7 +177,7 @@ export function Layout({ children }: LayoutProps) {
         aria-label="Navegación principal"
       >
         <div className="app-sidebar-header">
-          <Link to="/" className="app-brand" aria-label="STREAMBOX, ir al inicio">
+          <Link to="/" className="app-brand" aria-label="STREAMBOX, ir al inicio" tabIndex={isTizenTV ? -1 : undefined}>
             <span className="app-brand-mark" aria-hidden="true">S</span>
             <span className="app-brand-text">
               <span className="app-brand-name">STREAMBOX</span>
