@@ -592,18 +592,10 @@ export class HlsJsEngine implements IPlayerEngine {
       const error = err as Error;
       if (error.name === 'AbortError') return;
 
-      // Browser autoplay policy blocked unmuted playback: retry muted or stay paused cleanly
+      // Browser autoplay policy blocked playback: stay paused cleanly without crashing
       if (error.name === 'NotAllowedError' || /interact with the document/i.test(error.message || '')) {
-        try {
-          this.video.muted = true;
-          await this.video.play();
-          this.updateState({ isPlaying: true, isBuffering: false, isMuted: true });
-          this.emit('play', {});
-          this.startStatsInterval();
-        } catch {
-          this.updateState({ isPlaying: false, isBuffering: false });
-          this.emit('pause', {});
-        }
+        this.updateState({ isPlaying: false, isBuffering: false });
+        this.emit('pause', {});
         return;
       }
 
