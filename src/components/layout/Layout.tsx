@@ -61,30 +61,40 @@ export function Layout({ children }: LayoutProps) {
       setSidebarOpen(false);
       setSearchOpen(false);
     }
-    if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Backspace', 'Escape'].includes(e.key)) {
+    // Samsung Tizen TV remote Back button (keyCode 10009 / XF86Back)
+    if (e.keyCode === 10009 || e.key === 'XF86Back') {
       e.preventDefault();
-      const main = document.querySelector('main');
-      if (main) {
-        switch (e.key) {
-          case 'ArrowUp':
-            focusDirectional(main, 'up');
-            break;
-          case 'ArrowDown':
-            focusDirectional(main, 'down');
-            break;
-          case 'ArrowLeft':
-            focusDirectional(main, 'left');
-            break;
-          case 'ArrowRight':
-            focusDirectional(main, 'right');
-            break;
-          case 'Enter':
-            (document.activeElement as HTMLElement)?.click();
-            break;
-          case 'Backspace':
-            window.history.back();
-            break;
-        }
+      window.history.back();
+      return;
+    }
+
+    if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Backspace', 'Escape'].includes(e.key)) {
+      const activeTag = document.activeElement?.tagName;
+      // Allow typing in inputs/selects
+      if ((activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') && e.key !== 'Escape') {
+        return;
+      }
+      e.preventDefault();
+      const scope = document.querySelector('.app-shell') as HTMLElement || document.body;
+      switch (e.key) {
+        case 'ArrowUp':
+          focusDirectional(scope, 'up');
+          break;
+        case 'ArrowDown':
+          focusDirectional(scope, 'down');
+          break;
+        case 'ArrowLeft':
+          focusDirectional(scope, 'left');
+          break;
+        case 'ArrowRight':
+          focusDirectional(scope, 'right');
+          break;
+        case 'Enter':
+          (document.activeElement as HTMLElement)?.click();
+          break;
+        case 'Backspace':
+          window.history.back();
+          break;
       }
     }
   };

@@ -70,6 +70,16 @@ async function bootstrap() {
     await storage.initialize();
 
     const isFileProtocol = window.location.protocol === 'file:';
+    const isTizenTV = isFileProtocol || Boolean((window as any).tizen);
+
+    if (isTizenTV) {
+      document.documentElement.classList.add('tizen-tv');
+      try {
+        localStorage.setItem('streambox_tv_mode', 'true');
+      } catch {
+        // ignore
+      }
+    }
 
     // Register Samsung Tizen TV remote keys if running as a Tizen TV app
     const tizenInput = (window as any).tizen?.tvinputdevice;
