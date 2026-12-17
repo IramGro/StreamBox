@@ -311,39 +311,26 @@ export function MoviesPage() {
           </div>
 
           <div className="catalog-toolbar-filters">
-            {categories.length > 0 && (
-              <label className="catalog-select">
-                <FilterIcon size={14} className="catalog-select-icon" />
-                <select
-                  value={selectedCategory}
-                  onChange={(event) => setSelectedCategory(event.target.value)}
-                  aria-label="Filtrar por categoría"
+            <div className="provider-type-pills" role="group" aria-label="Ordenar películas">
+              {(
+                [
+                  { value: 'added', label: 'Recientes' },
+                  { value: 'name', label: 'A-Z' },
+                  { value: 'year', label: 'Año' },
+                  { value: 'rating', label: 'Mejor valoradas' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`catalog-chip${sortBy === opt.value ? ' is-active' : ''}`}
+                  aria-pressed={sortBy === opt.value}
+                  onClick={() => setSortBy(opt.value)}
                 >
-                  <option value="all">Todas las categorías</option>
-                  {categories.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDownIcon size={14} className="catalog-select-chevron" />
-              </label>
-            )}
-
-            <label className="catalog-select">
-              <ClockIcon size={14} className="catalog-select-icon" />
-              <select
-                value={sortBy}
-                onChange={(event) => setSortBy(event.target.value as SortOption)}
-                aria-label="Ordenar películas"
-              >
-                <option value="added">Recién agregadas</option>
-                <option value="name">Nombre (A-Z)</option>
-                <option value="year">Año (nuevo primero)</option>
-                <option value="rating">Mejor valoradas</option>
-              </select>
-              <ChevronDownIcon size={14} className="catalog-select-chevron" />
-            </label>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
 
             <span className="catalog-results" aria-live="polite">
               <strong>{filteredMovies.length.toLocaleString('es-ES')}</strong> resultados
