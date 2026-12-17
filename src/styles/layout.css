@@ -407,8 +407,14 @@
 
 .tv-mode *:focus {
   outline: 3px solid #e50914 !important;
-  outline-offset: 3px !important;
-  box-shadow: 0 0 0 6px rgba(229, 9, 20, 0.25) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+
+.tv-mode .catalog-card:focus .catalog-card-poster,
+.tv-mode .live-card:focus .live-card-frame {
+  box-shadow: none !important;
+  border-color: transparent !important;
 }
 
 .tv-mode .app-nav-link:focus {

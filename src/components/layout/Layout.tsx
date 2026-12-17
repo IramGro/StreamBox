@@ -64,15 +64,35 @@ export function Layout({ children }: LayoutProps) {
     // Samsung Tizen TV remote Back button (keyCode 10009 / XF86Back)
     if (e.keyCode === 10009 || e.key === 'XF86Back') {
       e.preventDefault();
+      if (searchOpen) {
+        setSearchOpen(false);
+        return;
+      }
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return;
+      }
       window.history.back();
       return;
     }
 
     if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Backspace', 'Escape'].includes(e.key)) {
-      const activeTag = document.activeElement?.tagName;
-      // Allow typing/moving cursor left-right inside text inputs, or navigating inside a select dropdown
+      const activeEl = document.activeElement as HTMLInputElement | null;
+      const activeTag = activeEl?.tagName;
+      if (e.key === 'Escape' && searchOpen) {
+        e.preventDefault();
+        setSearchOpen(false);
+        return;
+      }
+      // Allow typing/moving cursor inside text inputs, except ArrowDown/ArrowUp or ArrowRight at end of text
       if (activeTag === 'TEXTAREA' && e.key !== 'Escape') return;
-      if (activeTag === 'INPUT' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Backspace')) return;
+      if (activeTag === 'INPUT') {
+        if (e.key === 'Backspace') return;
+        const pos = activeEl?.selectionStart ?? 0;
+        const len = activeEl?.value?.length ?? 0;
+        if (e.key === 'ArrowLeft' && pos > 0) return;
+        if (e.key === 'ArrowRight' && pos < len) return;
+      }
       if (activeTag === 'SELECT' && e.key === 'Enter') return;
       e.preventDefault();
       const scope = document.querySelector('.app-shell') as HTMLElement || document.body;
@@ -102,7 +122,7 @@ export function Layout({ children }: LayoutProps) {
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isTVMode, focusDirectional]);
+  }, [isTVMode, focusDirectional, searchOpen, sidebarOpen]);
 
   return (
     <div
