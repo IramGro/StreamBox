@@ -121,8 +121,8 @@ export function Layout({ children }: LayoutProps) {
             e.preventDefault();
             activeEl.dataset.tvUnlocked = '1';
             activeEl.readOnly = false;
-            activeEl.blur();
             activeEl.focus();
+            activeEl.click();
             return;
           }
           // Let arrows move focus freely out of locked input
