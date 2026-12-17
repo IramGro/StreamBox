@@ -5,7 +5,8 @@
 // On HTTPS we route provider requests through the Cloudflare Worker; on
 // localhost (HTTP) everything stays direct so syncing does not use the worker.
 
-const XTREAM_PROXY = (import.meta.env.VITE_XTREAM_PROXY_URL || '').trim().replace(/\/+$/, '');
+const DEFAULT_PROXY = 'https://red-union-de3c.mxqventas.workers.dev';
+const XTREAM_PROXY = (import.meta.env.VITE_XTREAM_PROXY_URL || DEFAULT_PROXY).trim().replace(/\/+$/, '');
 const MEDIA_PROXY = ((import.meta.env.VITE_MKV_PROXY_URL || '').trim() || XTREAM_PROXY).replace(/\/+$/, '');
 
 function isHttpsPage(): boolean {
