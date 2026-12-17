@@ -2908,6 +2908,25 @@
   background: rgba(255, 255, 255, 0.08);
 }
 
+.provider-type-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-select,
+.settings-select,
+.catalog-select select {
+  color-scheme: dark;
+}
+
+.form-select option,
+.settings-select option,
+.catalog-select select option {
+  background-color: #141418;
+  color: #ffffff;
+}
+
 .form-select {
   width: 100%;
   height: 44px;
@@ -3134,7 +3153,26 @@
   }
 
   .form-input,
-  .form-select {
+  .provider-type-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-select,
+.settings-select,
+.catalog-select select {
+  color-scheme: dark;
+}
+
+.form-select option,
+.settings-select option,
+.catalog-select select option {
+  background-color: #141418;
+  color: #ffffff;
+}
+
+.form-select {
     font-size: 16px;
   }
 

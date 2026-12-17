@@ -364,16 +364,26 @@ export function ProvidersPage() {
 
               <div className="form-field">
                 <label className="form-label">Tipo *</label>
-                <select
-                  className="form-select"
-                  value={formData.type}
-                  onChange={handleTypeChange}
-                >
-                  <option value="m3u">M3U</option>
-                  <option value="m3u8">M3U8</option>
-                  <option value="xtream">Xtream Codes</option>
-                  <option value="url">URL directa</option>
-                </select>
+                <div className="provider-type-pills" role="group" aria-label="Tipo de proveedor">
+                  {(
+                    [
+                      { value: 'xtream', label: 'Xtream Codes' },
+                      { value: 'm3u', label: 'M3U' },
+                      { value: 'm3u8', label: 'M3U8' },
+                      { value: 'url', label: 'URL directa' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`catalog-chip${formData.type === opt.value ? ' is-active' : ''}`}
+                      aria-pressed={formData.type === opt.value}
+                      onClick={() => setFormData(prev => ({ ...prev, type: opt.value }))}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="form-field">
