@@ -70,10 +70,10 @@ export function Layout({ children }: LayoutProps) {
 
     if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Backspace', 'Escape'].includes(e.key)) {
       const activeTag = document.activeElement?.tagName;
-      // Allow typing in inputs/selects
-      if ((activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') && e.key !== 'Escape') {
-        return;
-      }
+      // Allow typing/moving cursor left-right inside text inputs, or navigating inside a select dropdown
+      if (activeTag === 'TEXTAREA' && e.key !== 'Escape') return;
+      if (activeTag === 'INPUT' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Backspace')) return;
+      if (activeTag === 'SELECT' && e.key === 'Enter') return;
       e.preventDefault();
       const scope = document.querySelector('.app-shell') as HTMLElement || document.body;
       switch (e.key) {
@@ -239,12 +239,6 @@ export function Layout({ children }: LayoutProps) {
       )}
 
       <GlobalSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
-
-      {isTVMode && (
-        <div className="app-tv-indicator" aria-live="polite">
-          Modo TV activado · Usa las flechas del control
-        </div>
-      )}
     </div>
   );
 }

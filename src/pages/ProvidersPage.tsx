@@ -133,6 +133,11 @@ export function ProvidersPage() {
 
   const handleTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setFormData(prev => ({ ...prev, type: e.target.value as 'm3u' | 'm3u8' | 'xtream' | 'url' }));
+    // Move focus to the URL field on TV remote after choosing provider type
+    const nextInput = e.currentTarget.form?.querySelector<HTMLInputElement>('input[type="url"]');
+    if (nextInput) {
+      setTimeout(() => nextInput.focus(), 50);
+    }
   };
 
   const handleSync = async (provider: Provider) => {
