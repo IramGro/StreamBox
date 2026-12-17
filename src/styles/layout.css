@@ -412,7 +412,9 @@
 }
 
 .tv-mode .catalog-card:focus .catalog-card-poster,
-.tv-mode .live-card:focus .live-card-frame {
+.tv-mode .live-card:focus .live-card-frame,
+.tv-mode .home-card:focus .home-card-poster,
+.tv-mode .home-card:focus-visible .home-card-poster {
   box-shadow: none !important;
   border-color: transparent !important;
 }

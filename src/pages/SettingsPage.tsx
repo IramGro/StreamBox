@@ -33,6 +33,7 @@ function getSavedAutoPlayer(): ExternalPlayerId {
 
 export function SettingsPage() {
   const { isTVMode, toggleTVMode } = useTVMode();
+  const isTizenTV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
   const [activeTab, setActiveTab] = useState<'general' | 'data' | 'about'>('general');
   const [autoPlayer, setAutoPlayer] = useState<ExternalPlayerId>(() => getSavedAutoPlayer());
   const [parental, setParental] = useState<ParentalConfig>(() => getParentalConfig());
@@ -171,26 +172,28 @@ export function SettingsPage() {
           <div className="settings-panel-container" role="tabpanel">
             {activeTab === 'general' && (
               <div className="settings-panel">
-                <section className="settings-section">
-                  <h2 className="settings-section-title">Interfaz</h2>
-                  <label className="settings-toggle-row">
-                    <div className="settings-toggle-info">
-                      <span className="settings-toggle-label">Modo TV</span>
-                      <span className="settings-toggle-desc">
-                        Activa navegación optimizada para control remoto y pantalla grande
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      className="settings-toggle-input"
-                      checked={isTVMode}
-                      onChange={() => {
-                        toggleTVMode();
-                        showToast(isTVMode ? 'Modo TV desactivado' : 'Modo TV activado');
-                      }}
-                    />
-                  </label>
-                </section>
+                {!isTizenTV && (
+                  <section className="settings-section">
+                    <h2 className="settings-section-title">Interfaz</h2>
+                    <label className="settings-toggle-row">
+                      <div className="settings-toggle-info">
+                        <span className="settings-toggle-label">Modo TV</span>
+                        <span className="settings-toggle-desc">
+                          Activa navegación optimizada para control remoto y pantalla grande
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        className="settings-toggle-input"
+                        checked={isTVMode}
+                        onChange={() => {
+                          toggleTVMode();
+                          showToast(isTVMode ? 'Modo TV desactivado' : 'Modo TV activado');
+                        }}
+                      />
+                    </label>
+                  </section>
+                )}
 
                 <section className="settings-section">
                   <h2 className="settings-section-title">Reproductor en iPhone / iPad</h2>

@@ -266,18 +266,32 @@ export function Player({
     };
   }, []);
 
-  // Controls visibility timeout
+  const [tvInteractionTick, setTvInteractionTick] = useState(0);
+
+  // Controls visibility timeout (also auto-hide in TV mode after inactivity)
   useEffect(() => {
     const menuOpen = showQualityMenu || showAudioMenu || showSubtitleMenu || showSpeedMenu;
     if (showControls && state.isPlaying && !state.isBuffering && !menuOpen) {
+      const delay = isTVMode ? Math.max(config.controlsTimeout, 4500) : config.controlsTimeout;
       controlsTimeoutRef.current = window.setTimeout(() => {
-        if (!isTVMode) setShowControls(false);
-      }, config.controlsTimeout);
+        setShowControls(false);
+      }, delay);
     }
     return () => {
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     };
-  }, [showControls, state.isPlaying, state.isBuffering, config.controlsTimeout, isTVMode, showQualityMenu, showAudioMenu, showSubtitleMenu, showSpeedMenu]);
+  }, [showControls, state.isPlaying, state.isBuffering, config.controlsTimeout, isTVMode, showQualityMenu, showAudioMenu, showSubtitleMenu, showSpeedMenu, tvInteractionTick]);
+
+  // Auto-focus play/pause button in TV mode when controls appear
+  useEffect(() => {
+    if (!isTVMode || !showControls) return;
+    const container = containerRef.current;
+    if (!container) return;
+    if (!container.contains(document.activeElement) || document.activeElement === container) {
+      const btn = container.querySelector<HTMLButtonElement>('button[aria-label="Pausar"], button[aria-label="Reproducir"], button');
+      btn?.focus();
+    }
+  }, [isTVMode, showControls]);
 
   // Keyboard/Remote handlers
   useEffect(() => {
@@ -311,7 +325,12 @@ export function Player({
 
       // In TV mode, let D-pad arrows navigate the player UI controls instead of hijacking them
       if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
-        if (!showControls) setShowControls(true);
+        setTvInteractionTick((t) => t + 1);
+        if (!showControls) {
+          e.preventDefault();
+          e.stopPropagation();
+          setShowControls(true);
+        }
         return;
       }
 

@@ -36,6 +36,7 @@ export function Layout({ children }: LayoutProps) {
   const { isTVMode, toggleTVMode } = useTVMode();
   const location = useLocation();
   const isPlayerRoute = location.pathname.startsWith('/player/');
+  const isTizenTV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
   const needsMenuOffset = !isPlayerRoute && location.pathname !== '/';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -50,6 +51,33 @@ export function Layout({ children }: LayoutProps) {
   }, [location.pathname]);
 
   const { focusDirectional } = useFocusManagement();
+
+  // On Tizen TV, keep textboxes readOnly while arrowing over them so the heavy TV keyboard
+  // only opens when the user explicitly presses OK/Enter on the textbox.
+  useEffect(() => {
+    if (!isTizenTV) return;
+    const isTextInput = (el: EventTarget | null): el is HTMLInputElement => {
+      if (!(el instanceof HTMLInputElement)) return false;
+      return ['text', 'search', 'url', 'password', 'email', ''].includes(el.type);
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (isTextInput(e.target) && !e.target.dataset.tvUnlocked) {
+        e.target.readOnly = true;
+      }
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      if (isTextInput(e.target)) {
+        delete e.target.dataset.tvUnlocked;
+        e.target.readOnly = true;
+      }
+    };
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
+  }, [isTizenTV]);
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -86,12 +114,25 @@ export function Layout({ children }: LayoutProps) {
       }
       // Allow typing/moving cursor inside text inputs, except ArrowDown/ArrowUp or ArrowRight at end of text
       if (activeTag === 'TEXTAREA' && e.key !== 'Escape') return;
-      if (activeTag === 'INPUT') {
-        if (e.key === 'Backspace') return;
-        const pos = activeEl?.selectionStart ?? 0;
-        const len = activeEl?.value?.length ?? 0;
-        if (e.key === 'ArrowLeft' && pos > 0) return;
-        if (e.key === 'ArrowRight' && pos < len) return;
+      if (activeTag === 'INPUT' && activeEl) {
+        // On Tizen TV: if textbox is locked (readOnly), Enter unlocks it & opens the TV keyboard; arrows navigate away
+        if (isTizenTV && activeEl.readOnly) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            activeEl.dataset.tvUnlocked = '1';
+            activeEl.readOnly = false;
+            activeEl.blur();
+            activeEl.focus();
+            return;
+          }
+          // Let arrows move focus freely out of locked input
+        } else {
+          if (e.key === 'Backspace') return;
+          const pos = activeEl.selectionStart ?? 0;
+          const len = activeEl.value?.length ?? 0;
+          if (e.key === 'ArrowLeft' && pos > 0) return;
+          if (e.key === 'ArrowRight' && pos < len) return;
+        }
       }
       if (activeTag === 'SELECT' && e.key === 'Enter') return;
       e.preventDefault();
@@ -187,19 +228,21 @@ export function Layout({ children }: LayoutProps) {
         </nav>
 
         <div className="app-sidebar-footer">
-          <button type="button" className="app-tv-toggle" onClick={toggleTVMode}>
-            <span className="app-tv-toggle-icon">
-              {isTVMode ? <SettingsIcon size={18} /> : <LiveTvIcon size={18} />}
-            </span>
-            <span className="app-tv-toggle-text">
-              <span className="app-tv-toggle-title">
-                {isTVMode ? 'Modo escritorio' : 'Modo TV'}
+          {!isTizenTV && (
+            <button type="button" className="app-tv-toggle" onClick={toggleTVMode}>
+              <span className="app-tv-toggle-icon">
+                {isTVMode ? <SettingsIcon size={18} /> : <LiveTvIcon size={18} />}
               </span>
-              <span className="app-tv-toggle-hint">
-                {isTVMode ? 'Volver a la vista normal' : 'Navega con el control remoto'}
+              <span className="app-tv-toggle-text">
+                <span className="app-tv-toggle-title">
+                  {isTVMode ? 'Modo escritorio' : 'Modo TV'}
+                </span>
+                <span className="app-tv-toggle-hint">
+                  {isTVMode ? 'Volver a la vista normal' : 'Navega con el control remoto'}
+                </span>
               </span>
-            </span>
-          </button>
+            </button>
+          )}
           <div className="app-version">
             <span className="app-version-dot" aria-hidden="true" />
             v1.0.0
