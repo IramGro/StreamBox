@@ -14,7 +14,9 @@ function isHttpsPage(): boolean {
 }
 
 function cleanUrl(url: string): string {
-  const trimmed = url.replace(/^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g, '');
+  const trimmed = url
+    .replace(/^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g, '')
+    .replace(/\\/g, '/');
   // IPTV servers on :8080 are plain HTTP; if saved as https://...:8080, normalize to http:// so the worker proxies it
   return trimmed.replace(/^https:\/\/([^/]+:8080)(\/|$)/i, 'http://$1$2');
 }
@@ -30,17 +32,15 @@ function buildProxyUrl(base: string, url: string): string {
 /** Proxies Xtream API/EPG requests when the page is served over HTTPS. */
 export function proxyXtreamUrl(url: string): string {
   const clean = cleanUrl(url);
-  const out = !isHttpsPage() || !isHttpUrl(clean) || !XTREAM_PROXY ? clean : buildProxyUrl(XTREAM_PROXY, clean);
-  console.log('[proxyXtreamUrl]', { url, clean, isHttps: isHttpsPage(), isHttp: isHttpUrl(clean), proxy: XTREAM_PROXY, out });
-  return out;
+  if (!isHttpsPage() || !isHttpUrl(clean) || !XTREAM_PROXY) return clean;
+  return buildProxyUrl(XTREAM_PROXY, clean);
 }
 
 /** Proxies video/HLS requests when the page is served over HTTPS. */
 export function proxyMediaUrl(url: string): string {
   const clean = cleanUrl(url);
-  const out = !isHttpsPage() || !isHttpUrl(clean) || !MEDIA_PROXY ? clean : buildProxyUrl(MEDIA_PROXY, clean);
-  console.log('[proxyMediaUrl]', { url, clean, isHttps: isHttpsPage(), isHttp: isHttpUrl(clean), proxy: MEDIA_PROXY, out });
-  return out;
+  if (!isHttpsPage() || !isHttpUrl(clean) || !MEDIA_PROXY) return clean;
+  return buildProxyUrl(MEDIA_PROXY, clean);
 }
 
 /**
