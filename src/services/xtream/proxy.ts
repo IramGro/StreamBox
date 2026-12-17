@@ -13,24 +13,28 @@ function isHttpsPage(): boolean {
   return typeof window !== 'undefined' && window.location.protocol === 'https:';
 }
 
+function cleanUrl(url: string): string {
+  return url.replace(/^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g, '');
+}
+
 function isHttpUrl(url: string): boolean {
-  return /^http:\/\//i.test(url.trim());
+  return /^http:\/\//i.test(cleanUrl(url));
 }
 
 function buildProxyUrl(base: string, url: string): string {
-  return `${base}?url=${encodeURIComponent(url.trim())}`;
+  return `${base}?url=${encodeURIComponent(cleanUrl(url))}`;
 }
 
 /** Proxies Xtream API/EPG requests when the page is served over HTTPS. */
 export function proxyXtreamUrl(url: string): string {
-  const clean = url.trim();
+  const clean = cleanUrl(url);
   if (!isHttpsPage() || !isHttpUrl(clean) || !XTREAM_PROXY) return clean;
   return buildProxyUrl(XTREAM_PROXY, clean);
 }
 
 /** Proxies video/HLS requests when the page is served over HTTPS. */
 export function proxyMediaUrl(url: string): string {
-  const clean = url.trim();
+  const clean = cleanUrl(url);
   if (!isHttpsPage() || !isHttpUrl(clean) || !MEDIA_PROXY) return clean;
   return buildProxyUrl(MEDIA_PROXY, clean);
 }
@@ -40,7 +44,7 @@ export function proxyMediaUrl(url: string): string {
  * Used as a retry when a direct request is blocked (CORS) or redirects fail.
  */
 export function proxyMediaUrlFallback(url: string): string | null {
-  const clean = url.trim();
+  const clean = cleanUrl(url);
   if (!isHttpUrl(clean) || !MEDIA_PROXY) return null;
   return buildProxyUrl(MEDIA_PROXY, clean);
 }
