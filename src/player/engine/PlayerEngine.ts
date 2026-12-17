@@ -627,10 +627,14 @@ export class HlsJsEngine implements IPlayerEngine {
   }
 
   async seek(time: number): Promise<void> {
-    if (!this.video) return;
-    this.video.currentTime = time;
-    this.updateState({ currentTime: time });
-    this.emit('seeked', { time });
+    if (!this.video || !Number.isFinite(time)) return;
+    const maxTime = Number.isFinite(this.video.duration) && this.video.duration > 0
+      ? this.video.duration
+      : Infinity;
+    const clamped = Math.max(0, Math.min(maxTime, time));
+    this.video.currentTime = clamped;
+    this.updateState({ currentTime: clamped });
+    this.emit('seeked', { time: clamped });
   }
 
   setVolume(volume: number): void {

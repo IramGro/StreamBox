@@ -625,19 +625,56 @@ export function Player({
                 <span style={styles.liveIndicatorText}>EN VIVO</span>
               </div>
             ) : (
-              <div style={{ ...styles.progressRow, ...(isNarrow ? styles.progressRowNarrow : {}) }}>
+              <div
+                style={{ ...styles.progressRow, ...(isNarrow ? styles.progressRowNarrow : {}) }}
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchEnd={(e) => e.stopPropagation()}
+              >
                 <span style={styles.timeDisplay}>{formatTime(state.currentTime)}</span>
-                <div 
-                  style={styles.progressBar}
-                  onClick={(e) => {
+                <div
+                  style={styles.progressHitArea}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (!state.duration || !Number.isFinite(state.duration)) return;
                     const rect = e.currentTarget.getBoundingClientRect();
-                    const percent = (e.clientX - rect.left) / rect.width;
+                    const percent = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                     seek(state.duration * percent);
                   }}
                 >
-                  <div style={{ ...styles.progressBuffered, width: `${getBufferedPercent()}%` }} />
-                  <div style={{ ...styles.progressPlayed, width: `${(state.currentTime / state.duration) * 100}%` }} />
-                  <div style={styles.progressHandle} />
+                  <div style={styles.progressBar}>
+                    <div style={{ ...styles.progressBuffered, width: `${getBufferedPercent()}%` }} />
+                    <div
+                      style={{
+                        ...styles.progressPlayed,
+                        width: `${state.duration > 0 ? Math.min(100, (state.currentTime / state.duration) * 100) : 0}%`,
+                      }}
+                    />
+                    <div
+                      style={{
+                        ...styles.progressHandle,
+                        left: `${state.duration > 0 ? Math.min(100, (state.currentTime / state.duration) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={state.duration > 0 && Number.isFinite(state.duration) ? state.duration : 0}
+                    step={1}
+                    value={Number.isFinite(state.currentTime) ? state.currentTime : 0}
+                    aria-label="Barra de progreso"
+                    style={styles.progressRangeInput}
+                    onClick={(e) => e.stopPropagation()}
+                    onInput={(e) => {
+                      const val = parseFloat((e.target as HTMLInputElement).value);
+                      if (Number.isFinite(val)) seek(val);
+                    }}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      if (Number.isFinite(val)) seek(val);
+                    }}
+                  />
                 </div>
                 <span style={styles.timeDisplay}>{formatTime(state.duration)}</span>
               </div>
@@ -1073,14 +1110,32 @@ const styles: Record<string, React.CSSProperties> = {
     gap: '0.4rem',
     marginBottom: '0.45rem'
   },
-  progressBar: {
+  progressHitArea: {
     position: 'relative',
     flex: 1,
+    height: '28px',
+    display: 'flex',
+    alignItems: 'center',
+    cursor: 'pointer',
+    touchAction: 'none'
+  },
+  progressBar: {
+    position: 'relative',
+    width: '100%',
     height: '6px',
     background: 'rgba(255,255,255,0.3)',
     borderRadius: '3px',
+    pointerEvents: 'none'
+  },
+  progressRangeInput: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    margin: 0,
+    opacity: 0,
     cursor: 'pointer',
-    overflow: 'hidden'
+    zIndex: 3
   },
   progressBuffered: {
     position: 'absolute',
@@ -1088,7 +1143,7 @@ const styles: Record<string, React.CSSProperties> = {
     bottom: 0,
     left: 0,
     background: 'rgba(255,255,255,0.5)',
-    borderRadius: '2px'
+    borderRadius: '3px'
   },
   progressPlayed: {
     position: 'absolute',
@@ -1096,22 +1151,19 @@ const styles: Record<string, React.CSSProperties> = {
     bottom: 0,
     left: 0,
     background: '#e50914',
-    borderRadius: '2px',
+    borderRadius: '3px',
     transition: 'width 0.1s linear'
   },
   progressHandle: {
     position: 'absolute',
     top: '50%',
-    right: 0,
-    width: '12px',
-    height: '12px',
-    marginTop: '-6px',
-    marginRight: '-6px',
+    width: '14px',
+    height: '14px',
+    transform: 'translate(-50%, -50%)',
     background: '#fff',
     borderRadius: '50%',
-    boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
-    opacity: 0,
-    transition: 'opacity 0.2s'
+    boxShadow: '0 2px 6px rgba(0,0,0,0.45)',
+    pointerEvents: 'none'
   },
   timeDisplay: {
     fontSize: '0.75rem',
