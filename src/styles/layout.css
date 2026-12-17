@@ -429,6 +429,38 @@ html.tizen-tv .app-sidebar {
   html.tizen-tv .app-main {
     margin-left: 320px;
   }
+
+  html.tizen-tv .app-shell--immersive .app-main {
+    margin-left: 0 !important;
+  }
+}
+
+/* Tizen TV GPU/CPU performance optimizations (backdrop-filter blur is very slow on Smart TVs) */
+html.tizen-tv *,
+html.tizen-tv *::before,
+html.tizen-tv *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.tizen-tv .catalog-toolbar,
+html.tizen-tv .catalog-aside-card,
+html.tizen-tv .settings-panel,
+html.tizen-tv .settings-tab-bar,
+html.tizen-tv .provider-card {
+  background: #141418 !important;
+  box-shadow: none !important;
+}
+
+html.tizen-tv .catalog-card-poster,
+html.tizen-tv .live-card-frame {
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+html.tizen-tv .catalog-card-img,
+html.tizen-tv .catalog-card-poster img {
+  transition: none !important;
 }
 
 /* ---------------- Desktop ---------------- */
