@@ -477,6 +477,11 @@ html.tizen-tv option {
   color: #ffffff;
 }
 
+html.tizen-tv .catalog-toolbar,
+.tv-mode .catalog-toolbar {
+  position: static !important;
+}
+
 /* ---------------- Desktop ---------------- */
 
 @media (min-width: 1024px) {
