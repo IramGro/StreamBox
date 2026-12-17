@@ -14,23 +14,25 @@ function isHttpsPage(): boolean {
 }
 
 function isHttpUrl(url: string): boolean {
-  return /^http:\/\//i.test(url);
+  return /^http:\/\//i.test(url.trim());
 }
 
 function buildProxyUrl(base: string, url: string): string {
-  return `${base}?url=${encodeURIComponent(url)}`;
+  return `${base}?url=${encodeURIComponent(url.trim())}`;
 }
 
 /** Proxies Xtream API/EPG requests when the page is served over HTTPS. */
 export function proxyXtreamUrl(url: string): string {
-  if (!isHttpsPage() || !isHttpUrl(url) || !XTREAM_PROXY) return url;
-  return buildProxyUrl(XTREAM_PROXY, url);
+  const clean = url.trim();
+  if (!isHttpsPage() || !isHttpUrl(clean) || !XTREAM_PROXY) return clean;
+  return buildProxyUrl(XTREAM_PROXY, clean);
 }
 
 /** Proxies video/HLS requests when the page is served over HTTPS. */
 export function proxyMediaUrl(url: string): string {
-  if (!isHttpsPage() || !isHttpUrl(url) || !MEDIA_PROXY) return url;
-  return buildProxyUrl(MEDIA_PROXY, url);
+  const clean = url.trim();
+  if (!isHttpsPage() || !isHttpUrl(clean) || !MEDIA_PROXY) return clean;
+  return buildProxyUrl(MEDIA_PROXY, clean);
 }
 
 /**
@@ -38,8 +40,9 @@ export function proxyMediaUrl(url: string): string {
  * Used as a retry when a direct request is blocked (CORS) or redirects fail.
  */
 export function proxyMediaUrlFallback(url: string): string | null {
-  if (!isHttpUrl(url) || !MEDIA_PROXY) return null;
-  return buildProxyUrl(MEDIA_PROXY, url);
+  const clean = url.trim();
+  if (!isHttpUrl(clean) || !MEDIA_PROXY) return null;
+  return buildProxyUrl(MEDIA_PROXY, clean);
 }
 
 /** fetch() with a timeout that also works on older iOS Safari versions. */
