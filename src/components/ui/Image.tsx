@@ -96,6 +96,7 @@ export function RobustImage({
     <img
       src={currentSrc}
       referrerPolicy="no-referrer"
+      decoding="async"
       className={`${className} ${isLoading ? 'loading' : ''} ${hasError ? 'error' : ''}`}
       style={{
         opacity: isLoading ? 0.5 : 1,

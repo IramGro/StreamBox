@@ -482,6 +482,26 @@ html.tizen-tv .catalog-toolbar,
   position: static !important;
 }
 
+/* Keep recommended card (.catalog-hero-aside) visible, drop heavy full-bleed hero background & 50+ genre chips on TV */
+html.tizen-tv .catalog-hero {
+  min-height: auto !important;
+  background: #0a0a0d !important;
+}
+
+html.tizen-tv .catalog-hero-art,
+html.tizen-tv .catalog-hero::after {
+  display: none !important;
+}
+
+html.tizen-tv .catalog-hero-inner {
+  padding-top: 28px !important;
+  padding-bottom: 24px !important;
+}
+
+html.tizen-tv .catalog-chips {
+  display: none !important;
+}
+
 /* ---------------- Desktop ---------------- */
 
 @media (min-width: 1024px) {
