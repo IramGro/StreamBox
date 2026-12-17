@@ -30,15 +30,17 @@ function buildProxyUrl(base: string, url: string): string {
 /** Proxies Xtream API/EPG requests when the page is served over HTTPS. */
 export function proxyXtreamUrl(url: string): string {
   const clean = cleanUrl(url);
-  if (!isHttpsPage() || !isHttpUrl(clean) || !XTREAM_PROXY) return clean;
-  return buildProxyUrl(XTREAM_PROXY, clean);
+  const out = !isHttpsPage() || !isHttpUrl(clean) || !XTREAM_PROXY ? clean : buildProxyUrl(XTREAM_PROXY, clean);
+  console.log('[proxyXtreamUrl]', { url, clean, isHttps: isHttpsPage(), isHttp: isHttpUrl(clean), proxy: XTREAM_PROXY, out });
+  return out;
 }
 
 /** Proxies video/HLS requests when the page is served over HTTPS. */
 export function proxyMediaUrl(url: string): string {
   const clean = cleanUrl(url);
-  if (!isHttpsPage() || !isHttpUrl(clean) || !MEDIA_PROXY) return clean;
-  return buildProxyUrl(MEDIA_PROXY, clean);
+  const out = !isHttpsPage() || !isHttpUrl(clean) || !MEDIA_PROXY ? clean : buildProxyUrl(MEDIA_PROXY, clean);
+  console.log('[proxyMediaUrl]', { url, clean, isHttps: isHttpsPage(), isHttp: isHttpUrl(clean), proxy: MEDIA_PROXY, out });
+  return out;
 }
 
 /**
