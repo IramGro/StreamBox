@@ -21,7 +21,7 @@ import '../styles/catalog.css';
 type SortOption = 'added' | 'name' | 'year' | 'rating';
 
 const NEW_BADGE_WINDOW = 1000 * 60 * 60 * 24 * 21;
-const PAGE_SIZE = 120;
+const PAGE_SIZE = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv') ? 36 : 120;
 
 function hasArtwork(item: UIContentItem): boolean {
   return Boolean(item.poster || item.backdrop);

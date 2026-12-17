@@ -435,32 +435,38 @@ html.tizen-tv .app-sidebar {
   }
 }
 
-/* Tizen TV GPU/CPU performance optimizations (backdrop-filter blur is very slow on Smart TVs) */
+/* Tizen TV GPU/CPU performance optimizations (disable blur, shadows & animations for 60fps TV UI) */
 html.tizen-tv *,
 html.tizen-tv *::before,
 html.tizen-tv *::after {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+  animation: none !important;
+  transition: none !important;
+  text-shadow: none !important;
 }
 
 html.tizen-tv .catalog-toolbar,
 html.tizen-tv .catalog-aside-card,
 html.tizen-tv .settings-panel,
 html.tizen-tv .settings-tab-bar,
-html.tizen-tv .provider-card {
+html.tizen-tv .provider-card,
+html.tizen-tv .modal {
   background: #141418 !important;
   box-shadow: none !important;
 }
 
 html.tizen-tv .catalog-card-poster,
-html.tizen-tv .live-card-frame {
+html.tizen-tv .live-card-frame,
+html.tizen-tv .catalog-btn,
+html.tizen-tv .catalog-badge {
   box-shadow: none !important;
-  transition: none !important;
 }
 
-html.tizen-tv .catalog-card-img,
-html.tizen-tv .catalog-card-poster img {
-  transition: none !important;
+html.tizen-tv select,
+html.tizen-tv option {
+  background-color: #141418;
+  color: #ffffff;
 }
 
 /* ---------------- Desktop ---------------- */

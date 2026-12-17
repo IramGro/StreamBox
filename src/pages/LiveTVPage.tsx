@@ -16,7 +16,7 @@ import {
 } from '../components/ui/Icons';
 import '../styles/catalog.css';
 
-const PAGE_SIZE = 120;
+const PAGE_SIZE = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv') ? 36 : 120;
 const RECENT_LIVE_KEY = 'streambox_recent_live_v1';
 
 function loadRecentLiveIds(): string[] {

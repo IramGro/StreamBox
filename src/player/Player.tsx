@@ -282,6 +282,39 @@ export function Player({
   // Keyboard/Remote handlers
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Samsung Tizen remote media keys
+      if (e.keyCode === 10252 || e.key === 'MediaPlayPause') {
+        e.preventDefault();
+        state.isPlaying ? pause() : play();
+        return;
+      }
+      if (e.keyCode === 415 || e.key === 'MediaPlay') {
+        e.preventDefault();
+        play();
+        return;
+      }
+      if (e.keyCode === 19 || e.key === 'MediaPause') {
+        e.preventDefault();
+        pause();
+        return;
+      }
+      if (e.keyCode === 412 || e.key === 'MediaRewind') {
+        e.preventDefault();
+        skip(-config.doubleTapSeek);
+        return;
+      }
+      if (e.keyCode === 417 || e.key === 'MediaFastForward') {
+        e.preventDefault();
+        skip(config.doubleTapSeek);
+        return;
+      }
+
+      // In TV mode, let D-pad arrows navigate the player UI controls instead of hijacking them
+      if (isTVMode && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
+        if (!showControls) setShowControls(true);
+        return;
+      }
+
       if (!containerRef.current?.contains(document.activeElement)) return;
       
       switch (e.key) {
