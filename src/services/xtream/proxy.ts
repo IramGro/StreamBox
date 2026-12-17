@@ -14,7 +14,9 @@ function isHttpsPage(): boolean {
 }
 
 function cleanUrl(url: string): string {
-  return url.replace(/^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g, '');
+  const trimmed = url.replace(/^[\s\u200B-\u200D\uFEFF]+|[\s\u200B-\u200D\uFEFF]+$/g, '');
+  // IPTV servers on :8080 are plain HTTP; if saved as https://...:8080, normalize to http:// so the worker proxies it
+  return trimmed.replace(/^https:\/\/([^/]+:8080)(\/|$)/i, 'http://$1$2');
 }
 
 function isHttpUrl(url: string): boolean {
