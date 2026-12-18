@@ -11,6 +11,7 @@ import {
 import { GlobalSearchModal } from '../search/GlobalSearchModal';
 import { ProfileModal } from '../profiles/ProfileModal';
 import { getActiveProfile, UserProfile } from '../../services/profiles';
+import { getSyncCode, pullSyncFromCloud } from '../../services/syncCloud';
 import '../../styles/layout.css';
 
 interface NavItem {
@@ -50,6 +51,17 @@ export function Layout({ children }: LayoutProps) {
     storage.providers.getAll().then(p => setProvidersCount(p.length));
     const onProfileChange = () => setActiveProfileState(getActiveProfile());
     window.addEventListener('streambox:profiles-change', onProfileChange);
+
+    // Silent background cloud pull on app launch if a sync code is configured
+    const code = getSyncCode();
+    if (code) {
+      pullSyncFromCloud(code)
+        .then(() => storage.providers.getAll().then(p => setProvidersCount(p.length)))
+        .catch(() => {
+          // non-fatal if offline or no cloud snapshot yet
+        });
+    }
+
     return () => window.removeEventListener('streambox:profiles-change', onProfileChange);
   }, []);
 
@@ -247,6 +259,20 @@ export function Layout({ children }: LayoutProps) {
             <CloseIcon size={18} />
           </button>
         </div>
+
+        <button
+          type="button"
+          className="app-sidebar-search"
+          onClick={() => {
+            setSidebarOpen(false);
+            setProfileOpen(true);
+          }}
+        >
+          <span className="app-topbar-avatar" style={{ background: activeProfile.color, width: 24, height: 24, fontSize: '0.72rem' }}>
+            {activeProfile.avatar}
+          </span>
+          <span>Perfil: {activeProfile.name}</span>
+        </button>
 
         <button
           type="button"

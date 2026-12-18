@@ -7,6 +7,7 @@ import { Player } from '../player/Player';
 import { UIContentItem, ContentType } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
 import { fetchWithTimeout, proxyXtreamUrl } from '../services/xtream/proxy';
+import { getSyncCode, pushSyncToCloud } from '../services/syncCloud';
 
 interface EpisodeProgress {
   id: string;
@@ -82,6 +83,18 @@ export function PlayerPage() {
 
   useEffect(() => {
     loadContent();
+  }, [type, id]);
+
+  // Auto-push playback progress to cloud when leaving the player (if sync code is set)
+  useEffect(() => {
+    return () => {
+      const code = getSyncCode();
+      if (code) {
+        pushSyncToCloud(code).catch(() => {
+          // non-fatal
+        });
+      }
+    };
   }, [type, id]);
 
   // Always start playback at the top of the page (player links come from long lists)
