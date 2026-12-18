@@ -30,11 +30,11 @@ export function getProfiles(): UserProfile[] {
 
 import { scheduleCloudPush } from './syncCloud';
 
-export function saveProfiles(profiles: UserProfile[]): void {
+export function saveProfiles(profiles: UserProfile[], syncToCloud = true): void {
   try {
     localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
     window.dispatchEvent(new CustomEvent('streambox:profiles-change'));
-    scheduleCloudPush();
+    if (syncToCloud) scheduleCloudPush();
   } catch {
     // ignore
   }

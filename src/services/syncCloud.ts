@@ -100,7 +100,7 @@ export async function importSyncPayload(payload: SyncPayload): Promise<{ provide
   }
 
   if (Array.isArray(payload.profiles) && payload.profiles.length > 0) {
-    saveProfiles(payload.profiles);
+    saveProfiles(payload.profiles, false);
   }
 
   if (payload.parental) {

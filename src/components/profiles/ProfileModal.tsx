@@ -1,6 +1,6 @@
 // STREAMBOX - Netflix/Zora-style Profile Selector & Manager Modal
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   getProfiles,
   saveProfiles,
@@ -22,6 +22,13 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
   const [profiles, setProfiles] = useState<UserProfile[]>(() => getProfiles());
   const [active, setActive] = useState<UserProfile>(() => getActiveProfile());
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setProfiles(getProfiles());
+      setActive(getActiveProfile());
+    }
+  }, [isOpen]);
   const [newName, setNewName] = useState('');
   const [newPin, setNewPin] = useState('');
   const [newIsKids, setNewIsKids] = useState(false);
