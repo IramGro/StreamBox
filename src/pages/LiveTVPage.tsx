@@ -294,26 +294,9 @@ export function LiveTVPage() {
       <div className="catalog-body">
         <div className="catalog-toolbar" role="search">
           <div className="catalog-toolbar-main">
-            <label className="catalog-search">
-              <SearchIcon size={17} className="catalog-search-icon" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Buscar canales o grupos..."
-                aria-label="Buscar canales"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="catalog-search-clear"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Limpiar búsqueda"
-                >
-                  <CloseIcon size={14} />
-                </button>
-              )}
-            </label>
+            <span className="catalog-results" style={{ marginLeft: 0 }} aria-live="polite">
+              <strong>{filteredChannels.length.toLocaleString('es-ES')}</strong> canales
+            </span>
 
             <div className="catalog-view" role="group" aria-label="Modo de vista">
               <button

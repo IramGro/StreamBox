@@ -15,8 +15,8 @@
 
 .home-hero {
   position: relative;
-  height: clamp(560px, 78vh, 780px);
-  min-height: 540px;
+  height: clamp(380px, 52vh, 520px);
+  min-height: 360px;
   overflow: hidden;
   isolation: isolate;
 }
@@ -67,11 +67,11 @@
   max-width: 1560px;
   height: 100%;
   margin: 0 auto;
-  padding: 120px var(--home-gutter) 104px;
+  padding: 36px var(--home-gutter) 44px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 48px;
+  gap: 36px;
 }
 
 .home-hero-copy {

@@ -400,26 +400,26 @@ export function SeriesPage() {
       <div className="catalog-body">
         <div className="catalog-toolbar" role="search">
           <div className="catalog-toolbar-main">
-            <label className="catalog-search">
-              <SearchIcon size={17} className="catalog-search-icon" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Buscar series, temporadas, géneros..."
-                aria-label="Buscar series"
-              />
-              {searchQuery && (
+            <div className="provider-type-pills" role="group" aria-label="Ordenar series">
+              {(
+                [
+                  { value: 'added', label: 'Recientes' },
+                  { value: 'name', label: 'A-Z' },
+                  { value: 'year', label: 'Año' },
+                  { value: 'rating', label: 'Mejor valoradas' },
+                ] as const
+              ).map((opt) => (
                 <button
+                  key={opt.value}
                   type="button"
-                  className="catalog-search-clear"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Limpiar búsqueda"
+                  className={`catalog-chip${sortBy === opt.value ? ' is-active' : ''}`}
+                  aria-pressed={sortBy === opt.value}
+                  onClick={() => setSortBy(opt.value)}
                 >
-                  <CloseIcon size={14} />
+                  {opt.label}
                 </button>
-              )}
-            </label>
+              ))}
+            </div>
 
             <div className="catalog-view" role="group" aria-label="Modo de vista">
               <button
@@ -446,27 +446,6 @@ export function SeriesPage() {
           </div>
 
           <div className="catalog-toolbar-filters">
-            <div className="provider-type-pills" role="group" aria-label="Ordenar series">
-              {(
-                [
-                  { value: 'added', label: 'Recientes' },
-                  { value: 'name', label: 'A-Z' },
-                  { value: 'year', label: 'Año' },
-                  { value: 'rating', label: 'Mejor valoradas' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`catalog-chip${sortBy === opt.value ? ' is-active' : ''}`}
-                  aria-pressed={sortBy === opt.value}
-                  onClick={() => setSortBy(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
             <span className="catalog-results" aria-live="polite">
               <strong>{filteredSeries.length.toLocaleString('es-ES')}</strong> resultados
             </span>
