@@ -43,11 +43,10 @@
 
 .home-hero-backdrop {
   position: absolute;
-  inset: -6%;
+  inset: 0;
   background-size: cover;
-  background-position: center 22%;
-  transform: scale(1.06);
-  filter: blur(12px) saturate(1.08) brightness(0.62);
+  background-position: center 20%;
+  filter: saturate(1.08) brightness(0.72);
 }
 
 .home-hero-slide::after {
@@ -956,6 +955,23 @@
 
   .home-hero-dot.is-active {
     width: 30px;
+  }
+
+  .home-hero {
+    height: 440px;
+    min-height: 420px;
+  }
+
+  .home-hero-inner {
+    padding: 20px var(--home-gutter) 38px;
+  }
+
+  .home-hero-dots {
+    top: auto !important;
+    right: auto !important;
+    bottom: 12px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
   }
 
   .home-rows {

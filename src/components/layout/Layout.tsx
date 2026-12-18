@@ -387,17 +387,14 @@ export function Layout({ children }: LayoutProps) {
               <NavLink to="/" end className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
                 Todo
               </NavLink>
-              <NavLink to="/series" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
-                Series
-              </NavLink>
               <NavLink to="/movies" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
                 Películas
               </NavLink>
+              <NavLink to="/series" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
+                Series
+              </NavLink>
               <NavLink to="/live" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
                 TV en vivo
-              </NavLink>
-              <NavLink to="/favorites" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
-                Mi lista
               </NavLink>
             </nav>
           </header>
@@ -417,8 +414,8 @@ export function Layout({ children }: LayoutProps) {
           <NavLink to="/favorites" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`} aria-label="Mi lista">
             <FavoritesIcon size={22} />
           </NavLink>
-          <NavLink to="/live" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`} aria-label="TV en vivo">
-            <LiveTvIcon size={22} />
+          <NavLink to="/continue-watching" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`} aria-label="Continuar viendo">
+            <ContinueIcon size={22} />
           </NavLink>
         </nav>
       )}
