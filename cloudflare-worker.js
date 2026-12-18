@@ -347,7 +347,7 @@ function rewritePlaylist(text, baseUrl, workerOrigin) {
 function corsHeaders(extra = {}) {
   return {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, HEAD, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Range, User-Agent, Accept, Accept-Language, Content-Type',
     'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges, Content-Type',
     'Access-Control-Max-Age': '86400',
