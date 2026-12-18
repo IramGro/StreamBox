@@ -406,9 +406,38 @@
 }
 
 .tv-mode *:focus {
+  outline: 3px solid #ffffff !important;
+  outline-offset: 0px !important;
+  box-shadow: none !important;
+}
+
+.tv-mode .app-topbar-link:focus,
+.tv-mode .app-topbar-icon-btn:focus,
+.tv-mode .app-topbar-profile-btn:focus,
+.tv-mode .catalog-chip:focus,
+.tv-mode .catalog-view-btn:focus,
+.tv-mode .catalog-btn:focus,
+.tv-mode .btn-ghost:focus,
+.tv-mode .btn-primary:focus,
+.tv-mode .settings-tab-btn:focus,
+.tv-mode .tab-btn:focus,
+.tv-mode .series-season:focus {
+  background: #e50914 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+  outline: 3px solid #ffffff !important;
+}
+
+.tv-mode .catalog-card:focus,
+.tv-mode .live-card:focus,
+.tv-mode .home-card:focus {
   outline: 3px solid #e50914 !important;
   outline-offset: 2px !important;
-  box-shadow: none !important;
+  border-radius: 14px;
+}
+
+html.tizen-tv .app-topbar-nav {
+  overflow: visible !important;
 }
 
 .tv-mode .catalog-card:focus .catalog-card-poster,
