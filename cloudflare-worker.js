@@ -363,12 +363,46 @@ function jsonResponse(body, status = 200) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const requestUrl = new URL(request.url);
     const target = requestUrl.searchParams.get('url');
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders() });
+    }
+
+    // Cross-device cloud sync endpoint: GET/PUT /sync/SBX-XXXXXX
+    if (requestUrl.pathname.startsWith('/sync/')) {
+      const code = decodeURIComponent(requestUrl.pathname.slice('/sync/'.length))
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9-]/g, '');
+      if (!code || code.length < 4) {
+        return jsonResponse({ error: 'Invalid sync code' }, 400);
+      }
+      if (!env || !env.SYNC_KV) {
+        return jsonResponse({ error: 'SYNC_KV binding not configured in Cloudflare Worker' }, 503);
+      }
+
+      if (request.method === 'GET') {
+        const data = await env.SYNC_KV.get(`sync:${code}`);
+        if (!data) return jsonResponse({ error: 'Not found' }, 404);
+        return new Response(data, {
+          status: 200,
+          headers: { ...corsHeaders(), 'content-type': 'application/json; charset=utf-8' },
+        });
+      }
+
+      if (request.method === 'PUT') {
+        const body = await request.text();
+        if (body.length > 2 * 1024 * 1024) {
+          return jsonResponse({ error: 'Payload too large' }, 413);
+        }
+        await env.SYNC_KV.put(`sync:${code}`, body);
+        return jsonResponse({ ok: true, code });
+      }
+
+      return new Response('Method not allowed', { status: 405, headers: corsHeaders() });
     }
 
     if (!target) {
