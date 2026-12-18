@@ -69,7 +69,27 @@ export function PlayerPage() {
   const [autoPlayer, setAutoPlayer] = useState<ExternalPlayerId>(() => getSavedAutoPlayer());
   const autoOpenedIdRef = React.useRef<string | null>(null);
   const [nextEpisodePrompt, setNextEpisodePrompt] = useState<{ episode: UIContentItem; seconds: number } | null>(null);
+  const [showUpNextBanner, setShowUpNextBanner] = useState(false);
+  const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [liveChannels, setLiveChannels] = useState<UIContentItem[]>([]);
+
+  useEffect(() => {
+    setShowUpNextBanner(false);
+    setUpNextDismissed(false);
+    setNextEpisodePrompt(null);
+  }, [type, id]);
+
+  const nextEpisodeItem = React.useMemo(() => {
+    if (!content || (content.type !== 'episode' && content.type !== 'series')) return null;
+    return (
+      relatedContent.find(
+        (c) =>
+          c.type === 'episode' &&
+          (c as any).seasonNumber === (content as any).seasonNumber &&
+          (c as any).episodeNumber === ((content as any).episodeNumber || 0) + 1
+      ) || null
+    );
+  }, [content, relatedContent]);
 
   // Countdown timer for Netflix-style next episode overlay
   useEffect(() => {
@@ -289,6 +309,16 @@ export function PlayerPage() {
     if (!content || currentTime < 10) return;
     
     const percentage = (currentTime / duration) * 100;
+
+    // Show non-blocking "Next episode" button during credits (last 45s or >= 94% for episodes > 5 min)
+    if (
+      nextEpisodeItem &&
+      !upNextDismissed &&
+      duration > 300 &&
+      (duration - currentTime <= 45 || percentage >= 94)
+    ) {
+      setShowUpNextBanner(true);
+    }
     
     // Save progress every 30 seconds
     if (Math.floor(currentTime) % 30 === 0) {
@@ -566,6 +596,51 @@ export function PlayerPage() {
               Siguiente canal ▶
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Floating "Next Episode" button during credits (last 45s) */}
+      {showUpNextBanner && nextEpisodeItem && !upNextDismissed && !nextEpisodePrompt && (
+        <div
+          style={{
+            position: 'fixed',
+            right: '24px',
+            bottom: '96px',
+            zIndex: 95,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            padding: '12px 16px',
+            borderRadius: '16px',
+            background: 'rgba(18, 18, 22, 0.94)',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.65)',
+            maxWidth: '360px',
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '0.68rem', color: '#ff4a54', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              Siguiente episodio
+            </div>
+            <div style={{ fontSize: '0.88rem', fontWeight: 600, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {nextEpisodeItem.name}
+            </div>
+          </div>
+          <button
+            type="button"
+            style={{ ...styles.externalBtnPrimary, height: '38px', padding: '0 14px', fontSize: '0.82rem', whiteSpace: 'nowrap' }}
+            onClick={() => navigate(`/player/${nextEpisodeItem.type}/${nextEpisodeItem.id}`, { replace: true })}
+          >
+            Ver ▶
+          </button>
+          <button
+            type="button"
+            style={{ background: 'rgba(255,255,255,0.1)', color: '#ccc', border: 'none', width: '30px', height: '30px', borderRadius: '50%', cursor: 'pointer' }}
+            onClick={() => setUpNextDismissed(true)}
+            aria-label="Cerrar aviso de siguiente episodio"
+          >
+            ×
+          </button>
         </div>
       )}
 
