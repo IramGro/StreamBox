@@ -310,12 +310,12 @@ export function PlayerPage() {
     
     const percentage = (currentTime / duration) * 100;
 
-    // Show non-blocking "Next episode" button during credits (last 45s or >= 94% for episodes > 5 min)
+    // Show non-blocking "Next episode" button during credits (last 60s or >= 92% for episodes > 5 min)
     if (
       nextEpisodeItem &&
       !upNextDismissed &&
       duration > 300 &&
-      (duration - currentTime <= 45 || percentage >= 94)
+      (duration - currentTime <= 60 || percentage >= 92)
     ) {
       setShowUpNextBanner(true);
     }
@@ -345,7 +345,7 @@ export function PlayerPage() {
         console.warn('Failed to save progress:', err);
       }
     }
-  }, [content, progress]);
+  }, [content, progress, nextEpisodeItem, upNextDismissed]);
 
   const handleEnded = useCallback(async () => {
     if (!content) return;
