@@ -435,17 +435,20 @@ html.tizen-tv {
   font-size: 22px;
 }
 
-html.tizen-tv .app-sidebar {
-  width: 320px;
+html.tizen-tv .app-topbar {
+  height: 76px;
+  background: #0a0a0d !important;
 }
 
 @media (min-width: 1024px) {
   html.tizen-tv .app-main {
-    margin-left: 320px;
+    margin-left: 0 !important;
+    padding-top: 76px;
   }
 
   html.tizen-tv .app-shell--immersive .app-main {
     margin-left: 0 !important;
+    padding-top: 0 !important;
   }
 }
 
@@ -518,16 +521,134 @@ html.tizen-tv .live-card {
   contain-intrinsic-size: 220px 160px;
 }
 
-/* ---------------- Desktop ---------------- */
+/* ---------------- Top Navbar (Desktop & TV, Zora/Netflix style) ---------------- */
+
+.app-topbar {
+  display: none;
+}
 
 @media (min-width: 1024px) {
+  .app-topbar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 120;
+    height: 66px;
+    padding: 0 clamp(20px, 3vw, 44px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    background: linear-gradient(180deg, rgba(8, 8, 11, 0.96) 0%, rgba(8, 8, 11, 0.82) 100%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+
+  .app-topbar-nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .app-topbar-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-topbar-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 13px;
+    border-radius: 999px;
+    color: #b4b4be;
+    font-size: 0.86rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.18s ease, color 0.18s ease;
+  }
+
+  .app-topbar-link:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: #fff;
+  }
+
+  .app-topbar-link.is-active {
+    background: rgba(229, 9, 20, 0.22);
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .app-topbar-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #46d369;
+  }
+
+  .app-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+  }
+
+  .app-topbar-icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+
+  .app-topbar-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(229, 9, 20, 0.5);
+  }
+
+  .app-topbar-profile-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 12px 0 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .app-topbar-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 800;
+  }
+
   .app-sidebar {
-    transform: translateX(0);
-    visibility: visible;
+    display: none;
   }
 
   .app-main {
-    margin-left: 276px;
+    margin-left: 0;
+    padding-top: 66px;
   }
 
   .app-menu-btn {
@@ -544,14 +665,104 @@ html.tizen-tv .live-card {
 }
 
 /* Immersive player: no navigation chrome */
+.app-shell--immersive .app-topbar,
 .app-shell--immersive .app-sidebar,
 .app-shell--immersive .app-menu-btn,
 .app-shell--immersive .app-overlay {
-  display: none;
+  display: none !important;
 }
 
 .app-shell--immersive .app-main {
-  margin-left: 0;
+  margin-left: 0 !important;
+  padding-top: 0 !important;
+}
+
+/* Profile modal */
+.profile-modal-body {
+  padding: 20px 24px 28px;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 14px;
+}
+
+.profile-card {
+  position: relative;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 16px 10px;
+}
+
+.profile-card.is-active {
+  border-color: #e50914;
+  background: rgba(229, 9, 20, 0.12);
+}
+
+.profile-card-btn,
+.profile-add-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  cursor: pointer;
+}
+
+.profile-add-card {
+  border-radius: 16px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  padding: 16px 10px;
+}
+
+.profile-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #fff;
+}
+
+.profile-avatar--add {
+  background: rgba(255, 255, 255, 0.08);
+  color: #b4b4be;
+}
+
+.profile-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.profile-tag {
+  font-size: 0.66rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(22, 163, 74, 0.2);
+  color: #86efac;
+  font-weight: 600;
+}
+
+.profile-delete-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fca5a5;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
 }
 
 /* ---------------- Small screens ---------------- */

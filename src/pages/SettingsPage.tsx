@@ -1,8 +1,18 @@
 // STREAMBOX - Settings Page (Clean & Functional)
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { getParentalConfig, saveParentalConfig, ParentalConfig } from '../services/parental';
+import {
+  getSyncCode,
+  setSyncCode,
+  generateSyncCode,
+  getQrPairingUrl,
+  pushSyncToCloud,
+  pullSyncFromCloud,
+} from '../services/syncCloud';
+import { getTmdbApiKey, setTmdbApiKey } from '../services/tmdb';
 import { useTVMode } from '../hooks/useTVMode';
 import {
   SettingsIcon,
@@ -33,11 +43,48 @@ function getSavedAutoPlayer(): ExternalPlayerId {
 
 export function SettingsPage() {
   const { isTVMode, toggleTVMode } = useTVMode();
+  const [searchParams] = useSearchParams();
   const isTizenTV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
-  const [activeTab, setActiveTab] = useState<'general' | 'data' | 'about'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'sync' | 'data' | 'about'>('general');
   const [autoPlayer, setAutoPlayer] = useState<ExternalPlayerId>(() => getSavedAutoPlayer());
   const [parental, setParental] = useState<ParentalConfig>(() => getParentalConfig());
+  const [syncCode, setSyncCodeState] = useState<string>(() => getSyncCode() || generateSyncCode());
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [tmdbKey, setTmdbKeyState] = useState<string>(() => getTmdbApiKey());
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    const pairCode = searchParams.get('pair');
+    if (pairCode) {
+      const clean = setSyncCode(pairCode);
+      setSyncCodeState(clean);
+      setActiveTab('sync');
+    }
+  }, [searchParams]);
+
+  const handleCloudPush = async () => {
+    setSyncBusy(true);
+    try {
+      await pushSyncToCloud(syncCode);
+      showToast('Datos subidos a la nube');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Error al subir a la nube');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleCloudPull = async () => {
+    setSyncBusy(true);
+    try {
+      const res = await pullSyncFromCloud(syncCode);
+      showToast(`Sincronizado: ${res.providers} prov., ${res.favorites} fav.`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Error al descargar de la nube');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   const handleToggleParental = (checked: boolean) => {
     if (!checked && parental.pin) {
@@ -135,6 +182,7 @@ export function SettingsPage() {
 
   const tabs = [
     { id: 'general' as const, label: 'General', icon: <SettingsIcon size={20} /> },
+    { id: 'sync' as const, label: 'Sincronizar / QR', icon: <TvIcon size={20} /> },
     { id: 'data' as const, label: 'Datos locales', icon: <LockIcon size={20} /> },
     { id: 'about' as const, label: 'Acerca de', icon: <InfoIcon size={20} /> },
   ];
@@ -238,6 +286,77 @@ export function SettingsPage() {
                     <button type="button" className="btn-ghost" onClick={handleSetPin}>
                       <LockIcon size={16} /> {parental.pin ? 'Cambiar o quitar PIN (4 dígitos)' : 'Configurar PIN de 4 dígitos'}
                     </button>
+                  </div>
+                </section>
+
+                <section className="settings-section">
+                  <h2 className="settings-section-title">Metadatos TMDB (opcional)</h2>
+                  <p className="settings-description">
+                    Agrega tu API key gratuita de TMDB (themoviedb.org) para enriquecer sinopsis en español, calificaciones y pósters HD.
+                  </p>
+                  <div className="settings-field-group">
+                    <label className="settings-label" htmlFor="tmdb-api-key">API Key de TMDB</label>
+                    <input
+                      id="tmdb-api-key"
+                      type="text"
+                      className="settings-input"
+                      value={tmdbKey}
+                      onChange={(e) => {
+                        setTmdbKeyState(e.target.value);
+                        setTmdbApiKey(e.target.value);
+                      }}
+                      placeholder="Ej: a1b2c3d4e5f6..."
+                    />
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {activeTab === 'sync' && (
+              <div className="settings-panel">
+                <section className="settings-section">
+                  <h2 className="settings-section-title">Vincular dispositivos con código QR</h2>
+                  <p className="settings-description">
+                    Escanea este código QR con tu iPhone para enviar tus proveedores, favoritos, perfiles y progreso a tu Samsung TV sin escribir con el control remoto.
+                  </p>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', alignItems: 'center', marginBottom: '20px' }}>
+                    <img
+                      src={getQrPairingUrl(syncCode)}
+                      alt={`QR de vinculación ${syncCode}`}
+                      style={{ width: 180, height: 180, borderRadius: 14, border: '1px solid rgba(255,255,255,0.12)', background: '#141418' }}
+                    />
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <label className="settings-label" htmlFor="sync-code-input">Código de vinculación</label>
+                      <input
+                        id="sync-code-input"
+                        type="text"
+                        className="settings-input"
+                        value={syncCode}
+                        onChange={(e) => setSyncCodeState(setSyncCode(e.target.value))}
+                        placeholder="SBX-XXXXXX"
+                        style={{ marginBottom: '12px', fontWeight: 700, letterSpacing: '0.1em' }}
+                      />
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                        <button type="button" className="btn-primary" disabled={syncBusy} onClick={handleCloudPush}>
+                          {syncBusy ? 'Sincronizando...' : 'Subir a la nube'}
+                        </button>
+                        <button type="button" className="btn-ghost" disabled={syncBusy} onClick={handleCloudPull}>
+                          Descargar en este dispositivo
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => {
+                            const next = generateSyncCode();
+                            setSyncCodeState(next);
+                            showToast('Nuevo código generado');
+                          }}
+                        >
+                          Nuevo código
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </section>
               </div>

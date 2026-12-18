@@ -9,6 +9,8 @@ import {
   CloseIcon, MenuIcon, SearchIcon
 } from '../ui/Icons';
 import { GlobalSearchModal } from '../search/GlobalSearchModal';
+import { ProfileModal } from '../profiles/ProfileModal';
+import { getActiveProfile, UserProfile } from '../../services/profiles';
 import '../../styles/layout.css';
 
 interface NavItem {
@@ -40,10 +42,15 @@ export function Layout({ children }: LayoutProps) {
   const needsMenuOffset = !isPlayerRoute && location.pathname !== '/';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [activeProfile, setActiveProfileState] = useState<UserProfile>(() => getActiveProfile());
   const [providersCount, setProvidersCount] = useState(0);
 
   useEffect(() => {
     storage.providers.getAll().then(p => setProvidersCount(p.length));
+    const onProfileChange = () => setActiveProfileState(getActiveProfile());
+    window.addEventListener('streambox:profiles-change', onProfileChange);
+    return () => window.removeEventListener('streambox:profiles-change', onProfileChange);
   }, []);
 
   useEffect(() => {
@@ -171,6 +178,53 @@ export function Layout({ children }: LayoutProps) {
     <div
       className={`app-shell${isTVMode ? ' tv-mode' : ''}${isPlayerRoute ? ' app-shell--immersive' : ''}`}
     >
+      <header className="app-topbar" role="banner">
+        <Link to="/" className="app-brand" aria-label="STREAMBOX, ir al inicio" tabIndex={isTizenTV ? -1 : undefined}>
+          <span className="app-brand-mark" aria-hidden="true">S</span>
+          <span className="app-brand-name">STREAMBOX</span>
+        </Link>
+
+        <nav className="app-topbar-nav" aria-label="Navegación principal">
+          {navigation.map((item) => (
+            <NavLink
+              key={item.path}
+              to={item.path}
+              end={item.path === '/'}
+              className={({ isActive }) => `app-topbar-link${isActive ? ' is-active' : ''}`}
+            >
+              <span>{item.label}</span>
+              {item.path === '/providers' && providersCount > 0 && (
+                <span className="app-topbar-dot" aria-hidden="true" />
+              )}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="app-topbar-actions">
+          <button
+            type="button"
+            className="app-topbar-icon-btn"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Buscar en todo el catálogo"
+            title="Buscar (Ctrl+K)"
+          >
+            <SearchIcon size={18} />
+          </button>
+          <button
+            type="button"
+            className="app-topbar-profile-btn"
+            onClick={() => setProfileOpen(true)}
+            aria-label={`Perfil: ${activeProfile.name}`}
+            title={`Cambiar perfil (${activeProfile.name})`}
+          >
+            <span className="app-topbar-avatar" style={{ background: activeProfile.color }}>
+              {activeProfile.avatar}
+            </span>
+            <span className="app-topbar-profile-name">{activeProfile.name}</span>
+          </button>
+        </div>
+      </header>
+
       <aside
         className={`app-sidebar${sidebarOpen ? ' is-open' : ''}`}
         role="navigation"
@@ -304,6 +358,7 @@ export function Layout({ children }: LayoutProps) {
       )}
 
       <GlobalSearchModal isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
+      <ProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} />
     </div>
   );
 }
