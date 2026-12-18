@@ -54,11 +54,16 @@ export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: 
 
   useEffect(() => {
     let active = true;
-    loadFavoriteIds().then((set) => {
-      if (active) setIsFav(set.has(item.id));
-    });
+    const refresh = () => {
+      loadFavoriteIds().then((set) => {
+        if (active) setIsFav(set.has(item.id));
+      });
+    };
+    refresh();
+    window.addEventListener('streambox:profiles-change', refresh);
     return () => {
       active = false;
+      window.removeEventListener('streambox:profiles-change', refresh);
     };
   }, [item.id]);
 

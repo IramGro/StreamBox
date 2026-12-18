@@ -333,11 +333,12 @@ export function PlayerPage() {
       setShowUpNextBanner(true);
     }
     
-    // Save progress every 30 seconds
-    if (Math.floor(currentTime) % 30 === 0) {
+      // Save progress every 15 seconds (scoped per profile)
+    if (Math.floor(currentTime) % 15 === 0) {
       try {
+        const profileId = getActiveProfileId();
         await storage.progress.save({
-          id: `prog_${content.id}`,
+          id: `prog_${profileId}_${content.id}`,
           contentId: content.id,
           providerId: content.providerId,
           contentType: content.type,
@@ -351,7 +352,7 @@ export function PlayerPage() {
           seasonNumber: (content as any).seasonNumber,
           episodeNumber: (content as any).episodeNumber,
           seriesId: (content as any).seriesId,
-          profileId: getActiveProfileId(),
+          profileId,
           sessions: []
         } as any);
       } catch (err) {
@@ -524,7 +525,6 @@ export function PlayerPage() {
   }
 
   const resumePosition = resumeFrom || progress?.position || 0;
-  const shouldResume = resumePosition > 30 && resumePosition < (progress?.duration || 0) * 0.95;
 
   return (
     <div style={styles.container}>
@@ -538,6 +538,7 @@ export function PlayerPage() {
             drm: content.metadata?.drm
           }}
           content={content}
+          startTime={resumePosition > 10 && (!progress?.duration || resumePosition < progress.duration * 0.95) ? resumePosition : 0}
           config={{
             autoPlay: true,
             volume: 0.8,
@@ -683,24 +684,6 @@ export function PlayerPage() {
                 onClick={() => setNextEpisodePrompt(null)}
               >
                 Cancelar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Resume prompt */}
-      {shouldResume && !isTVMode && (
-        <div style={styles.resumeOverlay}>
-          <div style={styles.resumeCard}>
-            <h3>¿Continuar viendo?</h3>
-            <p>Te quedaste en {formatTime(resumePosition)}</p>
-            <div style={styles.resumeButtons}>
-              <button style={styles.resumeButton} onClick={() => {}}>
-                Continuar ({formatTime(resumePosition)})
-              </button>
-              <button style={styles.restartButton} onClick={() => {}}>
-                Desde el inicio
               </button>
             </div>
           </div>

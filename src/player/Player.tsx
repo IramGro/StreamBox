@@ -42,6 +42,7 @@ interface PlayerProps {
   content: UIContentItem;
   config?: Partial<PlayerConfig>;
   autoPlay?: boolean;
+  startTime?: number;
   onEnded?: () => void;
   onError?: (error: Error) => void;
   onProgress?: (currentTime: number, duration: number) => void;
@@ -109,6 +110,7 @@ export function Player({
   content, 
   config: userConfig,
   autoPlay = true,
+  startTime = 0,
   onEnded,
   onError,
   onProgress,
@@ -283,15 +285,41 @@ export function Player({
     };
   }, [showControls, state.isPlaying, state.isBuffering, config.controlsTimeout, isTVMode, showQualityMenu, showAudioMenu, showSubtitleMenu, showSpeedMenu, tvInteractionTick]);
 
-  // Auto-focus play/pause button in TV mode when controls appear
+  // Auto-resume from saved startTime once media metadata is ready
+  const appliedStartTimeRef = useRef<string | null>(null);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !startTime || startTime <= 10 || content.type === 'live') return;
+    if (appliedStartTimeRef.current === content.id) return;
+
+    const applySeek = () => {
+      if (appliedStartTimeRef.current === content.id) return;
+      if (Number.isFinite(video.duration) && startTime < video.duration - 15) {
+        video.currentTime = startTime;
+        appliedStartTimeRef.current = content.id;
+      }
+    };
+
+    if (video.readyState >= 1) {
+      applySeek();
+    } else {
+      video.addEventListener('loadedmetadata', applySeek, { once: true });
+      return () => video.removeEventListener('loadedmetadata', applySeek);
+    }
+  }, [startTime, content.id, content.type, source.url]);
+
+  // Always focus Play/Pause button in TV mode when controls become visible
   useEffect(() => {
     if (!isTVMode || !showControls) return;
-    const container = containerRef.current;
-    if (!container) return;
-    if (!container.contains(document.activeElement) || document.activeElement === container) {
-      const btn = container.querySelector<HTMLButtonElement>('button[aria-label="Pausar"], button[aria-label="Reproducir"], button');
-      btn?.focus();
-    }
+    const raf = window.requestAnimationFrame(() => {
+      const container = containerRef.current;
+      if (!container) return;
+      const playPauseBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Pausar"], button[aria-label="Reproducir"]'
+      );
+      playPauseBtn?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [isTVMode, showControls]);
 
   // Keyboard/Remote handlers
