@@ -282,7 +282,7 @@
 .home-rows {
   position: relative;
   z-index: 4;
-  margin-top: -88px;
+  margin-top: 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -959,7 +959,7 @@
   }
 
   .home-rows {
-    margin-top: -62px;
+    margin-top: 4px;
   }
 
   .home-section {
