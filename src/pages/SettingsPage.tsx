@@ -30,6 +30,20 @@ import '../styles/catalog.css';
 
 type ExternalPlayerId = '' | 'vlc' | 'outplayer' | 'infuse';
 const IOS_AUTO_PLAYER_KEY = 'streambox_ios_auto_player';
+const UPNEXT_SECONDS_KEY = 'streambox_upnext_seconds';
+
+function getSavedUpNextSeconds(): number {
+  try {
+    const raw = localStorage.getItem(UPNEXT_SECONDS_KEY);
+    if (raw !== null) {
+      const n = parseInt(raw, 10);
+      if (Number.isFinite(n) && n >= 0) return n;
+    }
+  } catch {
+    // ignore
+  }
+  return 60;
+}
 
 function getSavedAutoPlayer(): ExternalPlayerId {
   try {
@@ -47,6 +61,7 @@ export function SettingsPage() {
   const isTizenTV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
   const [activeTab, setActiveTab] = useState<'general' | 'sync' | 'data' | 'about'>('general');
   const [autoPlayer, setAutoPlayer] = useState<ExternalPlayerId>(() => getSavedAutoPlayer());
+  const [upNextSeconds, setUpNextSeconds] = useState<number>(() => getSavedUpNextSeconds());
   const [parental, setParental] = useState<ParentalConfig>(() => getParentalConfig());
   const [syncCode, setSyncCodeState] = useState<string>(() => getSyncCode() || generateSyncCode());
   const [syncBusy, setSyncBusy] = useState(false);
@@ -263,6 +278,41 @@ export function SettingsPage() {
                       <option value="outplayer">Abrir siempre en Outplayer</option>
                       <option value="infuse">Abrir siempre en Infuse</option>
                     </select>
+                  </div>
+                </section>
+
+                <section className="settings-section">
+                  <h2 className="settings-section-title">Siguiente episodio (créditos)</h2>
+                  <p className="settings-description">
+                    Elige cuántos segundos antes de terminar un capítulo quieres que aparezca el botón flotante de "Siguiente episodio".
+                  </p>
+                  <div className="provider-type-pills" role="group" aria-label="Tiempo para botón de siguiente episodio">
+                    {[
+                      { value: 0, label: 'Desactivado' },
+                      { value: 30, label: '30 seg' },
+                      { value: 45, label: '45 seg' },
+                      { value: 60, label: '1 min' },
+                      { value: 90, label: '1:30 min' },
+                      { value: 120, label: '2 min' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`catalog-chip${upNextSeconds === opt.value ? ' is-active' : ''}`}
+                        aria-pressed={upNextSeconds === opt.value}
+                        onClick={() => {
+                          setUpNextSeconds(opt.value);
+                          try {
+                            localStorage.setItem(UPNEXT_SECONDS_KEY, String(opt.value));
+                          } catch {
+                            // ignore
+                          }
+                          showToast('Preferencia guardada');
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </section>
 

@@ -310,12 +310,25 @@ export function PlayerPage() {
     
     const percentage = (currentTime / duration) * 100;
 
-    // Show non-blocking "Next episode" button during credits (last 60s or >= 92% for episodes > 5 min)
+    // Show non-blocking "Next episode" button during credits (configurable in Settings, default 60s)
+    const upNextLead = (() => {
+      try {
+        const raw = localStorage.getItem('streambox_upnext_seconds');
+        if (raw !== null) {
+          const n = parseInt(raw, 10);
+          if (Number.isFinite(n) && n >= 0) return n;
+        }
+      } catch {
+        // ignore
+      }
+      return 60;
+    })();
     if (
+      upNextLead > 0 &&
       nextEpisodeItem &&
       !upNextDismissed &&
-      duration > 300 &&
-      (duration - currentTime <= 60 || percentage >= 92)
+      duration > 180 &&
+      duration - currentTime <= upNextLead
     ) {
       setShowUpNextBanner(true);
     }
