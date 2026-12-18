@@ -356,44 +356,70 @@ export function Layout({ children }: LayoutProps) {
 
       <main className={`app-main${needsMenuOffset ? ' app-main--with-menu' : ''}`} role="main">
         {!isPlayerRoute && (
-          <button
-            type="button"
-            className="app-menu-btn"
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Abrir menú"
-            aria-expanded={sidebarOpen}
-          >
-            <span className="app-menu-btn-mark" aria-hidden="true">S</span>
-            <MenuIcon size={18} />
-            <span className="app-menu-btn-label">Menú</span>
-          </button>
+          <header className="app-mobile-header" role="banner">
+            <div className="app-mobile-header-top">
+              <button
+                type="button"
+                className="app-mobile-menu-icon"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Abrir menú"
+                aria-expanded={sidebarOpen}
+              >
+                <MenuIcon size={22} />
+              </button>
+
+              <Link to="/" className="app-mobile-logo" aria-label="STREAMBOX">
+                STREAMBOX
+              </Link>
+
+              <button
+                type="button"
+                className="app-mobile-profile-btn"
+                onClick={() => setProfileOpen(true)}
+                aria-label={`Perfil: ${activeProfile.name}`}
+                style={{ background: activeProfile.color }}
+              >
+                {activeProfile.avatar}
+              </button>
+            </div>
+
+            <nav className="app-mobile-subtabs" aria-label="Secciones">
+              <NavLink to="/" end className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
+                Todo
+              </NavLink>
+              <NavLink to="/series" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
+                Series
+              </NavLink>
+              <NavLink to="/movies" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
+                Películas
+              </NavLink>
+              <NavLink to="/live" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
+                TV en vivo
+              </NavLink>
+              <NavLink to="/favorites" className={({ isActive }) => `app-mobile-subtab${isActive ? ' is-active' : ''}`}>
+                Mi lista
+              </NavLink>
+            </nav>
+          </header>
         )}
 
         {children}
       </main>
 
       {!isPlayerRoute && !isTVMode && (
-        <nav className="app-tabbar" aria-label="Navegación rápida">
-          <NavLink to="/" end className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
-            <HomeIcon size={20} />
-            <span>Inicio</span>
+        <nav className="app-tabbar app-tabbar--floating" aria-label="Navegación rápida">
+          <NavLink to="/" end className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`} aria-label="Inicio">
+            <HomeIcon size={22} />
           </NavLink>
-          <NavLink to="/movies" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
-            <MovieIcon size={20} />
-            <span>Películas</span>
-          </NavLink>
-          <NavLink to="/series" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
-            <SeriesIcon size={20} />
-            <span>Series</span>
-          </NavLink>
-          <NavLink to="/live" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`}>
-            <LiveTvIcon size={20} />
-            <span>TV</span>
-          </NavLink>
-          <button type="button" className="app-tabbar-item" onClick={() => setSearchOpen(true)}>
-            <SearchIcon size={20} />
-            <span>Buscar</span>
+          <button type="button" className="app-tabbar-item" onClick={() => setSearchOpen(true)} aria-label="Buscar">
+            <SearchIcon size={22} />
           </button>
+          <NavLink to="/favorites" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`} aria-label="Mi lista">
+            <FavoritesIcon size={22} />
+          </NavLink>
+          <NavLink to="/live" className={({ isActive }) => `app-tabbar-item${isActive ? ' is-active' : ''}`} aria-label="TV en vivo">
+            <LiveTvIcon size={22} />
+          </NavLink>
         </nav>
       )}
 
