@@ -410,8 +410,9 @@ export function Player({
   const play = useCallback(() => engineRef.current?.play(), []);
   const pause = useCallback(() => engineRef.current?.pause(), []);
   const skip = useCallback((seconds: number) => {
-    engineRef.current?.seek(state.currentTime + seconds);
-  }, [state.currentTime]);
+    const current = videoRef.current?.currentTime ?? 0;
+    engineRef.current?.seek(current + seconds);
+  }, []);
   
   const seek = useCallback((time: number) => engineRef.current?.seek(time), []);
   const setVolume = useCallback((vol: number) => engineRef.current?.setVolume(vol), []);
