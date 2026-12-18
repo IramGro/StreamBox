@@ -28,10 +28,13 @@ export function getProfiles(): UserProfile[] {
   return DEFAULT_PROFILES;
 }
 
+import { scheduleCloudPush } from './syncCloud';
+
 export function saveProfiles(profiles: UserProfile[]): void {
   try {
     localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
     window.dispatchEvent(new CustomEvent('streambox:profiles-change'));
+    scheduleCloudPush();
   } catch {
     // ignore
   }

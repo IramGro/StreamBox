@@ -124,6 +124,21 @@ export async function pushSyncToCloud(code: string): Promise<void> {
   }
 }
 
+let pushTimer: number | null = null;
+
+/** Debounced background push to cloud whenever user changes favorites, profiles, providers, or progress. */
+export function scheduleCloudPush(delayMs = 1500): void {
+  const code = getSyncCode();
+  if (!code) return;
+  if (pushTimer !== null) window.clearTimeout(pushTimer);
+  pushTimer = window.setTimeout(() => {
+    pushTimer = null;
+    pushSyncToCloud(code).catch(() => {
+      // non-fatal
+    });
+  }, delayMs);
+}
+
 export async function pullSyncFromCloud(code: string): Promise<{ providers: number; favorites: number }> {
   const clean = setSyncCode(code);
   if (!clean) throw new Error('Código de sincronización vacío');

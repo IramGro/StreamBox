@@ -52,17 +52,27 @@ export function Layout({ children }: LayoutProps) {
     const onProfileChange = () => setActiveProfileState(getActiveProfile());
     window.addEventListener('streambox:profiles-change', onProfileChange);
 
-    // Silent background cloud pull on app launch if a sync code is configured
-    const code = getSyncCode();
-    if (code) {
+    // Silent background cloud pull on app launch and whenever returning to the app
+    const runAutoPull = () => {
+      const code = getSyncCode();
+      if (!code) return;
       pullSyncFromCloud(code)
         .then(() => storage.providers.getAll().then(p => setProvidersCount(p.length)))
         .catch(() => {
           // non-fatal if offline or no cloud snapshot yet
         });
-    }
+    };
 
-    return () => window.removeEventListener('streambox:profiles-change', onProfileChange);
+    runAutoPull();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runAutoPull();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      window.removeEventListener('streambox:profiles-change', onProfileChange);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -134,6 +144,10 @@ export function Layout({ children }: LayoutProps) {
       // Allow typing/moving cursor inside text inputs, except ArrowDown/ArrowUp or ArrowRight at end of text
       if (activeTag === 'TEXTAREA' && e.key !== 'Escape') return;
       if (activeTag === 'INPUT' && activeEl) {
+        // When focused on the player seek bar, let Player.tsx handle Left/Right seeking
+        if (activeEl.dataset.playerSeek === 'true' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          return;
+        }
         // On Tizen TV: if textbox is locked (readOnly), Enter unlocks it & opens the TV keyboard; arrows navigate away
         if (isTizenTV && activeEl.readOnly) {
           if (e.key === 'Enter') {

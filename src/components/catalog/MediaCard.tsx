@@ -4,6 +4,7 @@ import { UIContentItem } from '../../models';
 import { PosterImage } from '../ui/Image';
 import { PlayIcon, StarIcon } from '../ui/Icons';
 import { storage } from '../../services/storage';
+import { scheduleCloudPush } from '../../services/syncCloud';
 
 let favoriteIdsPromise: Promise<Set<string>> | null = null;
 let favoriteIdsSet: Set<string> | null = null;
@@ -72,6 +73,7 @@ export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: 
         await storage.favorites.remove(item.id);
         favoriteIdsSet?.delete(item.id);
       }
+      scheduleCloudPush();
     } catch (err) {
       console.error('Error toggling favorite:', err);
       setIsFav(!next);
