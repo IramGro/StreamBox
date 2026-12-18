@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
+import { getActiveProfileId } from '../services/profiles';
 import { UIContentItem, ContentType, PlaybackProgress } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
 import { PosterImage } from '../components/ui/Image';
@@ -19,12 +20,18 @@ export function ContinueWatchingPage() {
 
   useEffect(() => {
     loadContinueWatching();
+    const onProfileChange = () => loadContinueWatching();
+    window.addEventListener('streambox:profiles-change', onProfileChange);
+    return () => window.removeEventListener('streambox:profiles-change', onProfileChange);
   }, []);
 
   const loadContinueWatching = async () => {
     try {
+      const profileId = getActiveProfileId();
       const progressData = await storage.progress.getAll();
-      const activeProgress = progressData.filter((p) => p.percentage > 0 && p.percentage < 95);
+      const activeProgress = progressData.filter(
+        (p: any) => p.percentage > 0 && p.percentage < 95 && (p.profileId || 'default') === profileId
+      );
       const resolved = await Promise.all(
         activeProgress.map((p) => storage.content.getById(p.contentId))
       );

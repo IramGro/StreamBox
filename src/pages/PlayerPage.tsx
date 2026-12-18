@@ -8,6 +8,7 @@ import { UIContentItem, ContentType } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
 import { fetchWithTimeout, proxyXtreamUrl } from '../services/xtream/proxy';
 import { getSyncCode, pushSyncToCloud } from '../services/syncCloud';
+import { getActiveProfileId } from '../services/profiles';
 
 interface EpisodeProgress {
   id: string;
@@ -67,6 +68,63 @@ export function PlayerPage() {
   const [linkCopied, setLinkCopied] = useState(false);
   const [autoPlayer, setAutoPlayer] = useState<ExternalPlayerId>(() => getSavedAutoPlayer());
   const autoOpenedIdRef = React.useRef<string | null>(null);
+  const [nextEpisodePrompt, setNextEpisodePrompt] = useState<{ episode: UIContentItem; seconds: number } | null>(null);
+  const [liveChannels, setLiveChannels] = useState<UIContentItem[]>([]);
+
+  // Countdown timer for Netflix-style next episode overlay
+  useEffect(() => {
+    if (!nextEpisodePrompt) return;
+    if (nextEpisodePrompt.seconds <= 0) {
+      const target = nextEpisodePrompt.episode;
+      setNextEpisodePrompt(null);
+      navigate(`/player/${target.type}/${target.id}`, { replace: true });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setNextEpisodePrompt((prev) => (prev ? { ...prev, seconds: prev.seconds - 1 } : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [nextEpisodePrompt, navigate]);
+
+  // Load live channels for quick zapping when watching Live TV
+  useEffect(() => {
+    if (content?.type !== 'live') return;
+    let cancelled = false;
+    storage.content.getAll({ type: ['live'], pageSize: 500 }).then((res) => {
+      if (!cancelled) setLiveChannels(res.items as UIContentItem[]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [content?.type]);
+
+  const zapChannel = useCallback(
+    (delta: number) => {
+      if (!content || content.type !== 'live' || liveChannels.length < 2) return;
+      const idx = liveChannels.findIndex((c) => c.id === content.id);
+      if (idx === -1) return;
+      const nextIdx = (idx + delta + liveChannels.length) % liveChannels.length;
+      const nextCh = liveChannels[nextIdx];
+      if (nextCh) navigate(`/player/live/${nextCh.id}`, { replace: true });
+    },
+    [content, liveChannels, navigate]
+  );
+
+  // Samsung TV Channel Up (427) / Channel Down (428) remote zapping
+  useEffect(() => {
+    if (content?.type !== 'live') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.keyCode === 427 || e.key === 'ChannelUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        zapChannel(1);
+      } else if (e.keyCode === 428 || e.key === 'ChannelDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        zapChannel(-1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [content?.type, zapChannel]);
 
   const handleSetAutoPlayer = (playerId: ExternalPlayerId) => {
     setAutoPlayer(playerId);
@@ -250,8 +308,9 @@ export function PlayerPage() {
           seasonNumber: (content as any).seasonNumber,
           episodeNumber: (content as any).episodeNumber,
           seriesId: (content as any).seriesId,
+          profileId: getActiveProfileId(),
           sessions: []
-        });
+        } as any);
       } catch (err) {
         console.warn('Failed to save progress:', err);
       }
@@ -289,12 +348,7 @@ export function PlayerPage() {
       );
       
       if (nextEpisode) {
-        // Small delay then navigate
-        setTimeout(() => {
-          navigate(`/player/${nextEpisode.type}/${nextEpisode.id}`, { 
-            replace: true 
-          });
-        }, 5000);
+        setNextEpisodePrompt({ episode: nextEpisode, seconds: 5 });
         return;
       }
     }
@@ -494,6 +548,55 @@ export function PlayerPage() {
                 {app.name}
               </button>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Live TV quick zapping bar */}
+      {content.type === 'live' && liveChannels.length > 1 && (
+        <div style={styles.iosExternalBar}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+            <button type="button" onClick={() => zapChannel(-1)} style={styles.iosExternalChipGhost}>
+              ◀ Canal anterior
+            </button>
+            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#fff' }}>
+              {content.name}
+            </span>
+            <button type="button" onClick={() => zapChannel(1)} style={styles.iosExternalChip}>
+              Siguiente canal ▶
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Netflix-style Next Episode countdown overlay */}
+      {nextEpisodePrompt && (
+        <div style={styles.resumeOverlay}>
+          <div style={styles.resumeCard}>
+            <p style={{ margin: '0 0 6px', fontSize: '0.78rem', color: '#ff4a54', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+              Siguiente episodio en {nextEpisodePrompt.seconds}s
+            </p>
+            <h3 style={{ margin: '0 0 16px', fontSize: '1.1rem' }}>{nextEpisodePrompt.episode.name}</h3>
+            <div style={styles.resumeButtons}>
+              <button
+                type="button"
+                style={styles.externalBtnPrimary}
+                onClick={() => {
+                  const target = nextEpisodePrompt.episode;
+                  setNextEpisodePrompt(null);
+                  navigate(`/player/${target.type}/${target.id}`, { replace: true });
+                }}
+              >
+                Reproducir ahora
+              </button>
+              <button
+                type="button"
+                style={styles.externalBtnGhost}
+                onClick={() => setNextEpisodePrompt(null)}
+              >
+                Cancelar
+              </button>
+            </div>
           </div>
         </div>
       )}

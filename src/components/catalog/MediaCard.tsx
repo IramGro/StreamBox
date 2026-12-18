@@ -5,24 +5,32 @@ import { PosterImage } from '../ui/Image';
 import { PlayIcon, StarIcon } from '../ui/Icons';
 import { storage } from '../../services/storage';
 import { scheduleCloudPush } from '../../services/syncCloud';
+import { getActiveProfileId } from '../../services/profiles';
 
 let favoriteIdsPromise: Promise<Set<string>> | null = null;
 let favoriteIdsSet: Set<string> | null = null;
+let favoriteIdsProfile: string | null = null;
 
 function loadFavoriteIds(): Promise<Set<string>> {
-  if (favoriteIdsSet) return Promise.resolve(favoriteIdsSet);
-  if (!favoriteIdsPromise) {
-    favoriteIdsPromise = storage.favorites
-      .getAll()
-      .then((list) => {
-        favoriteIdsSet = new Set(list.map((f) => f.contentId));
-        return favoriteIdsSet;
-      })
-      .catch(() => {
-        favoriteIdsSet = new Set();
-        return favoriteIdsSet;
-      });
+  const currentProfile = getActiveProfileId();
+  if (favoriteIdsSet && favoriteIdsProfile === currentProfile) {
+    return Promise.resolve(favoriteIdsSet);
   }
+  favoriteIdsProfile = currentProfile;
+  favoriteIdsPromise = storage.favorites
+    .getAll()
+    .then((list) => {
+      favoriteIdsSet = new Set(
+        list
+          .filter((f: any) => (f.profileId || 'default') === currentProfile)
+          .map((f) => f.contentId)
+      );
+      return favoriteIdsSet;
+    })
+    .catch(() => {
+      favoriteIdsSet = new Set();
+      return favoriteIdsSet;
+    });
   return favoriteIdsPromise;
 }
 
@@ -61,13 +69,15 @@ export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: 
     setIsFav(next);
     try {
       if (next) {
+        const profileId = getActiveProfileId();
         await storage.favorites.add({
-          id: `fav_${item.id}`,
+          id: `fav_${profileId}_${item.id}`,
           contentId: item.id,
           providerId: item.providerId,
           contentType: item.type,
           addedAt: Date.now(),
-        });
+          profileId,
+        } as any);
         favoriteIdsSet?.add(item.id);
       } else {
         await storage.favorites.remove(item.id);

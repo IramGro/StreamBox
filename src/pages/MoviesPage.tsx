@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { filterParentalItems } from '../services/parental';
+import { fetchTmdbMetadata, TmdbMetadata } from '../services/tmdb';
+import { scheduleCloudPush } from '../services/syncCloud';
+import { getActiveProfileId } from '../services/profiles';
 import { UIContentItem } from '../models';
 import { MediaCard } from '../components/catalog/MediaCard';
 import { PosterImage } from '../components/ui/Image';
 import {
+  ArrowLeftIcon,
   ChevronDownIcon,
   CloseIcon,
   ClockIcon,
@@ -15,6 +19,7 @@ import {
   MovieIcon,
   PlayIcon,
   SearchIcon,
+  StarIcon,
 } from '../components/ui/Icons';
 import '../styles/catalog.css';
 
@@ -53,6 +58,10 @@ function buildMeta(movie: UIContentItem): string {
 }
 
 function moviePath(movie: UIContentItem): string {
+  return `/movies?open=${encodeURIComponent(movie.id)}`;
+}
+
+function moviePlayPath(movie: UIContentItem): string {
   return `/player/movie/${movie.id}`;
 }
 
@@ -66,6 +75,27 @@ export function MoviesPage() {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [selectedMovie, setSelectedMovie] = useState<UIContentItem | null>(null);
+
+  useEffect(() => {
+    const openId = searchParams.get('open');
+    if (!openId) {
+      if (selectedMovie) setSelectedMovie(null);
+      return;
+    }
+    const found = movies.find((m) => m.id === openId) || null;
+    setSelectedMovie(found);
+  }, [searchParams, movies]);
+
+  const closeDetail = () => {
+    setSelectedMovie(null);
+    if (searchParams.has('open')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('open');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -179,6 +209,10 @@ export function MoviesPage() {
         </div>
       </div>
     );
+  }
+
+  if (selectedMovie) {
+    return <MovieDetail movie={selectedMovie} onClose={closeDetail} />;
   }
 
   if (movies.length === 0) {
@@ -422,6 +456,122 @@ export function MoviesPage() {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function MovieDetail({ movie, onClose }: { movie: UIContentItem; onClose: () => void }) {
+  const [tmdb, setTmdb] = useState<TmdbMetadata | null>(null);
+  const [isFav, setIsFav] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    const profileId = getActiveProfileId();
+    storage.favorites.getAll().then((list) => {
+      if (!active) return;
+      const match = list.some(
+        (f: any) => f.contentId === movie.id && ((f.profileId || 'default') === profileId)
+      );
+      setIsFav(match);
+    });
+
+    fetchTmdbMetadata(movie.name, 'movie', movie.year).then((meta) => {
+      if (active && meta) setTmdb(meta);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [movie.id, movie.name, movie.year]);
+
+  const toggleFavorite = async () => {
+    const profileId = getActiveProfileId();
+    const next = !isFav;
+    setIsFav(next);
+    try {
+      if (next) {
+        await storage.favorites.add({
+          id: `fav_${profileId}_${movie.id}`,
+          contentId: movie.id,
+          providerId: movie.providerId,
+          contentType: 'movie',
+          addedAt: Date.now(),
+          profileId,
+        } as any);
+      } else {
+        await storage.favorites.remove(movie.id);
+      }
+      scheduleCloudPush();
+    } catch {
+      setIsFav(!next);
+    }
+  };
+
+  const art = tmdb?.backdrop || movie.backdrop || tmdb?.poster || movie.poster;
+  const poster = tmdb?.poster || movie.poster;
+  const rating = tmdb?.rating || movie.rating;
+  const description = tmdb?.overview || movie.description || 'Sin sinopsis disponible por el momento.';
+  const hasRating = typeof rating === 'number' && rating > 0;
+
+  return (
+    <div className="catalog-page series-detail">
+      <section className="series-detail-hero" aria-labelledby="movie-detail-title">
+        {art && <div className="series-detail-art" style={{ backgroundImage: `url("${art}")` }} />}
+
+        <button type="button" className="catalog-back series-detail-back" onClick={onClose}>
+          <ArrowLeftIcon size={15} />
+          Volver
+        </button>
+
+        <div className="series-detail-inner">
+          <div className="series-detail-poster">
+            <PosterImage src={poster} alt={movie.name} loading="eager" />
+          </div>
+
+          <div className="series-detail-copy">
+            <span className="catalog-eyebrow">Película</span>
+            <h1 className="series-detail-title" id="movie-detail-title">
+              {movie.name}
+            </h1>
+
+            <div className="catalog-meta-row">
+              {hasRating && (
+                <span className="catalog-meta-chip catalog-meta-chip--rating">
+                  <StarIcon size={12} filled />
+                  {rating!.toFixed(1)}
+                </span>
+              )}
+              {movie.year && <span className="catalog-meta-chip">{movie.year}</span>}
+              {movie.duration && (
+                <span className="catalog-meta-chip">{formatDuration(movie.duration)}</span>
+              )}
+              {movie.genres?.slice(0, 3).map((genre) => (
+                <span className="catalog-meta-chip catalog-meta-chip--genre" key={genre}>
+                  {genre}
+                </span>
+              ))}
+            </div>
+
+            <p className="series-detail-desc">{description}</p>
+
+            <div className="series-detail-actions">
+              <Link to={moviePlayPath(movie)} className="catalog-btn catalog-btn--primary">
+                <PlayIcon size={16} />
+                Reproducir
+              </Link>
+              <button type="button" className="catalog-btn catalog-btn--ghost" onClick={toggleFavorite}>
+                {isFav ? '♥ En mi lista' : '♡ Mi lista'}
+              </button>
+              <button type="button" className="catalog-btn catalog-btn--ghost" onClick={onClose}>
+                <ArrowLeftIcon size={16} />
+                Volver
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

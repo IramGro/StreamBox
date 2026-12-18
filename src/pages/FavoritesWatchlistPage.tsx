@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
+import { getActiveProfileId } from '../services/profiles';
 import { UIContentItem, ContentType } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
 import { PosterImage } from '../components/ui/Image';
@@ -21,14 +22,20 @@ export function FavoritesWatchlistPage() {
 
   useEffect(() => {
     loadData();
+    const onProfileChange = () => loadData();
+    window.addEventListener('streambox:profiles-change', onProfileChange);
+    return () => window.removeEventListener('streambox:profiles-change', onProfileChange);
   }, []);
 
   const loadData = async () => {
     try {
-      const [favData, watchData] = await Promise.all([
+      const profileId = getActiveProfileId();
+      const [allFavData, allWatchData] = await Promise.all([
         storage.favorites.getAll(),
         storage.watchlist.getAll(),
       ]);
+      const favData = allFavData.filter((f: any) => (f.profileId || 'default') === profileId);
+      const watchData = allWatchData.filter((w: any) => (w.profileId || 'default') === profileId);
 
       const uniqueIds = Array.from(
         new Set([...favData.map((f) => f.contentId), ...watchData.map((w) => w.contentId)])

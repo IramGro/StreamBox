@@ -52,6 +52,10 @@ export function getActiveProfile(): UserProfile {
   return profiles[0];
 }
 
+export function getActiveProfileId(): string {
+  return getActiveProfile().id;
+}
+
 export function setActiveProfile(profileId: string): void {
   try {
     localStorage.setItem(ACTIVE_PROFILE_KEY, profileId);
