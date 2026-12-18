@@ -205,10 +205,10 @@ export function Layout({ children }: LayoutProps) {
       className={`app-shell${isTVMode ? ' tv-mode' : ''}${isPlayerRoute ? ' app-shell--immersive' : ''}`}
     >
       <header className="app-topbar" role="banner">
-        <Link to="/" className="app-brand" aria-label="STREAMBOX, ir al inicio" tabIndex={isTizenTV ? -1 : undefined}>
+        <div className="app-brand" aria-label="STREAMBOX">
           <span className="app-brand-mark" aria-hidden="true">S</span>
           <span className="app-brand-name">STREAMBOX</span>
-        </Link>
+        </div>
 
         <nav className="app-topbar-nav" aria-label="Navegación principal">
           {navigation.map((item) => (
@@ -257,13 +257,13 @@ export function Layout({ children }: LayoutProps) {
         aria-label="Navegación principal"
       >
         <div className="app-sidebar-header">
-          <Link to="/" className="app-brand" aria-label="STREAMBOX, ir al inicio" tabIndex={isTizenTV ? -1 : undefined}>
+          <div className="app-brand" aria-label="STREAMBOX">
             <span className="app-brand-mark" aria-hidden="true">S</span>
             <span className="app-brand-text">
               <span className="app-brand-name">STREAMBOX</span>
               <span className="app-brand-tagline">Tu cine, donde sea</span>
             </span>
-          </Link>
+          </div>
           <button
             type="button"
             className="app-sidebar-close"
@@ -368,9 +368,9 @@ export function Layout({ children }: LayoutProps) {
                 <MenuIcon size={22} />
               </button>
 
-              <Link to="/" className="app-mobile-logo" aria-label="STREAMBOX">
+              <span className="app-mobile-logo" aria-label="STREAMBOX">
                 STREAMBOX
-              </Link>
+              </span>
 
               <button
                 type="button"
