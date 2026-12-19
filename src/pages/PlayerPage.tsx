@@ -7,7 +7,7 @@ import { Player } from '../player/Player';
 import { UIContentItem, ContentType } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
 import { fetchWithTimeout, proxyXtreamUrl } from '../services/xtream/proxy';
-import { getSyncCode, pushSyncToCloud } from '../services/syncCloud';
+import { getSyncCode, pushSyncToCloud, scheduleCloudPush } from '../services/syncCloud';
 import { getActiveProfileId } from '../services/profiles';
 
 interface EpisodeProgress {
@@ -359,6 +359,7 @@ export function PlayerPage() {
           profileId,
           sessions: []
         } as any);
+        scheduleCloudPush(2000);
       } catch (err) {
         console.warn('Failed to save progress:', err);
       }
