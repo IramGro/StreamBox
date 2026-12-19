@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { storage } from '../services/storage';
+import { createXtreamSync } from '../services/xtream/sync';
+import { Provider } from '../models';
 import { getParentalConfig, saveParentalConfig, ParentalConfig } from '../services/parental';
 import {
   getSyncCode,
@@ -70,9 +72,14 @@ export function SettingsPage() {
 
   useEffect(() => {
     const pairCode = searchParams.get('pair');
+    const tab = searchParams.get('tab');
     if (pairCode) {
       const clean = setSyncCode(pairCode);
       setSyncCodeState(clean);
+      setActiveTab('sync');
+      // Auto-pull and sync catalog when arriving via QR link
+      void runCloudPullAndSyncCatalog(clean);
+    } else if (tab === 'sync') {
       setActiveTab('sync');
     }
   }, [searchParams]);
@@ -89,16 +96,48 @@ export function SettingsPage() {
     }
   };
 
-  const handleCloudPull = async () => {
+  const syncImportedProvidersCatalog = async () => {
+    try {
+      const allProviders = (await storage.providers.getAll()) as Provider[];
+      const xtreamProviders = allProviders.filter((p) => p.type === 'xtream' && p.isEnabled !== false);
+      if (xtreamProviders.length === 0) return;
+
+      showToast('Descargando catálogo automáticamente...');
+      let totalAdded = 0;
+      for (const provider of xtreamProviders) {
+        try {
+          const syncService = createXtreamSync(provider);
+          const result = await syncService.syncAll();
+          totalAdded += result.content.added + result.content.updated;
+        } catch {
+          // continue with next provider
+        }
+      }
+      if (totalAdded > 0) {
+        showToast(`Catálogo descargado (${totalAdded} elementos)`);
+      }
+    } catch {
+      // ignore background sync errors
+    }
+  };
+
+  const runCloudPullAndSyncCatalog = async (codeToPull: string) => {
     setSyncBusy(true);
     try {
-      const res = await pullSyncFromCloud(syncCode);
+      const res = await pullSyncFromCloud(codeToPull);
       showToast(`Sincronizado: ${res.providers} prov., ${res.favorites} fav.`);
+      if (res.providers > 0) {
+        await syncImportedProvidersCatalog();
+      }
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Error al descargar de la nube');
     } finally {
       setSyncBusy(false);
     }
+  };
+
+  const handleCloudPull = async () => {
+    await runCloudPullAndSyncCatalog(syncCode);
   };
 
   const handleToggleParental = (checked: boolean) => {

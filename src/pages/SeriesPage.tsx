@@ -25,7 +25,8 @@ import '../styles/catalog.css';
 type SortOption = 'added' | 'name' | 'year' | 'rating';
 
 const NEW_BADGE_WINDOW = 1000 * 60 * 60 * 24 * 21;
-const PAGE_SIZE = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv') ? 36 : 120;
+const IS_TIZEN_TV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
+const PAGE_SIZE = IS_TIZEN_TV ? 24 : 120;
 
 function isNewItem(item: UIContentItem): boolean {
   if (!item.createdAt) return false;
@@ -269,7 +270,11 @@ export function SeriesPage() {
   );
 
   const heroArt = latestSeries?.backdrop || latestSeries?.poster;
-  const visibleSeries = filteredSeries.slice(0, visibleCount);
+  const totalPages = Math.max(1, Math.ceil(filteredSeries.length / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(0, Math.floor((visibleCount - 1) / PAGE_SIZE)), totalPages - 1);
+  const visibleSeries = IS_TIZEN_TV
+    ? filteredSeries.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
+    : filteredSeries.slice(0, visibleCount);
   const asideMeta = latestSeries
     ? [
         latestSeries.year,
@@ -538,21 +543,53 @@ export function SeriesPage() {
               </div>
             )}
 
-            {visibleCount < filteredSeries.length && (
-              <div className="catalog-loadmore">
-                <button
-                  type="button"
-                  className="catalog-loadmore-btn"
-                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-                >
-                  Cargar más series
-                  <ChevronDownIcon size={16} />
-                </button>
-                <span className="catalog-loadmore-hint">
-                  Quedan {(filteredSeries.length - visibleCount).toLocaleString('es-ES')} por
-                  descubrir
-                </span>
-              </div>
+            {IS_TIZEN_TV ? (
+              totalPages > 1 && (
+                <div className="catalog-loadmore" style={{ flexDirection: 'row', gap: '1rem', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="catalog-loadmore-btn"
+                    disabled={currentPage === 0}
+                    onClick={() => {
+                      setVisibleCount(Math.max(PAGE_SIZE, currentPage * PAGE_SIZE));
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    ← Anterior
+                  </button>
+                  <span className="catalog-loadmore-hint">
+                    Página {currentPage + 1} de {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="catalog-loadmore-btn"
+                    disabled={currentPage >= totalPages - 1}
+                    onClick={() => {
+                      setVisibleCount((currentPage + 2) * PAGE_SIZE);
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    Siguiente →
+                  </button>
+                </div>
+              )
+            ) : (
+              visibleCount < filteredSeries.length && (
+                <div className="catalog-loadmore">
+                  <button
+                    type="button"
+                    className="catalog-loadmore-btn"
+                    onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                  >
+                    Cargar más series
+                    <ChevronDownIcon size={16} />
+                  </button>
+                  <span className="catalog-loadmore-hint">
+                    Quedan {(filteredSeries.length - visibleCount).toLocaleString('es-ES')} por
+                    descubrir
+                  </span>
+                </div>
+              )
             )}
           </>
         )}

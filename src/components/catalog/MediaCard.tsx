@@ -47,7 +47,7 @@ interface MediaCardProps {
  * Shared premium poster/list card for movies and series.
  * The parent decides the destination and the metadata shown under the title.
  */
-export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: MediaCardProps) {
+export const MediaCard = React.memo(function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: MediaCardProps) {
   const [isFav, setIsFav] = useState<boolean>(() => favoriteIdsSet?.has(item.id) ?? false);
   const hasRating = typeof item.rating === 'number' && item.rating > 0;
   const tags = (item.genres || []).filter(Boolean).slice(0, 3);
@@ -182,6 +182,6 @@ export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: 
       </div>
     </Link>
   );
-}
+});
 
 export default MediaCard;

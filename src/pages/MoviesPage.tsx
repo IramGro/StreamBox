@@ -26,7 +26,8 @@ import '../styles/catalog.css';
 type SortOption = 'added' | 'name' | 'year' | 'rating';
 
 const NEW_BADGE_WINDOW = 1000 * 60 * 60 * 24 * 21;
-const PAGE_SIZE = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv') ? 36 : 120;
+const IS_TIZEN_TV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
+const PAGE_SIZE = IS_TIZEN_TV ? 24 : 120;
 
 function hasArtwork(item: UIContentItem): boolean {
   return Boolean(item.poster || item.backdrop);
@@ -188,7 +189,11 @@ export function MoviesPage() {
   };
 
   const heroArt = latestMovie?.backdrop || latestMovie?.poster;
-  const visibleMovies = filteredMovies.slice(0, visibleCount);
+  const totalPages = Math.max(1, Math.ceil(filteredMovies.length / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(0, Math.floor((visibleCount - 1) / PAGE_SIZE)), totalPages - 1);
+  const visibleMovies = IS_TIZEN_TV
+    ? filteredMovies.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
+    : filteredMovies.slice(0, visibleCount);
   const asideMeta = latestMovie
     ? [latestMovie.year, formatDuration(latestMovie.duration), latestMovie.genres?.[0]]
         .filter(Boolean)
@@ -437,21 +442,53 @@ export function MoviesPage() {
               </div>
             )}
 
-            {visibleCount < filteredMovies.length && (
-              <div className="catalog-loadmore">
-                <button
-                  type="button"
-                  className="catalog-loadmore-btn"
-                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-                >
-                  Cargar más películas
-                  <ChevronDownIcon size={16} />
-                </button>
-                <span className="catalog-loadmore-hint">
-                  Quedan {(filteredMovies.length - visibleCount).toLocaleString('es-ES')} por
-                  descubrir
-                </span>
-              </div>
+            {IS_TIZEN_TV ? (
+              totalPages > 1 && (
+                <div className="catalog-loadmore" style={{ flexDirection: 'row', gap: '1rem', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="catalog-loadmore-btn"
+                    disabled={currentPage === 0}
+                    onClick={() => {
+                      setVisibleCount(Math.max(PAGE_SIZE, currentPage * PAGE_SIZE));
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    ← Anterior
+                  </button>
+                  <span className="catalog-loadmore-hint">
+                    Página {currentPage + 1} de {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="catalog-loadmore-btn"
+                    disabled={currentPage >= totalPages - 1}
+                    onClick={() => {
+                      setVisibleCount((currentPage + 2) * PAGE_SIZE);
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    Siguiente →
+                  </button>
+                </div>
+              )
+            ) : (
+              visibleCount < filteredMovies.length && (
+                <div className="catalog-loadmore">
+                  <button
+                    type="button"
+                    className="catalog-loadmore-btn"
+                    onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                  >
+                    Cargar más películas
+                    <ChevronDownIcon size={16} />
+                  </button>
+                  <span className="catalog-loadmore-hint">
+                    Quedan {(filteredMovies.length - visibleCount).toLocaleString('es-ES')} por
+                    descubrir
+                  </span>
+                </div>
+              )
             )}
           </>
         )}

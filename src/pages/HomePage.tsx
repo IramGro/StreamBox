@@ -14,8 +14,9 @@ import {
 } from '../components/ui/Icons';
 import '../styles/home.css';
 
-const HERO_LIMIT = 6;
-const ROW_LIMIT = 22;
+const IS_TIZEN_TV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
+const HERO_LIMIT = IS_TIZEN_TV ? 1 : 6;
+const ROW_LIMIT = IS_TIZEN_TV ? 12 : 22;
 const NEW_BADGE_WINDOW = 1000 * 60 * 60 * 24 * 21;
 
 interface HomeRowData {
@@ -338,6 +339,9 @@ export function HomePage() {
             <Link to="/providers" className="home-btn home-btn--accent">
               + Agregar proveedor
             </Link>
+            <Link to="/settings?tab=sync" className="home-btn home-btn--ghost">
+              Vincular con QR
+            </Link>
           </div>
         </div>
       </div>
@@ -476,7 +480,7 @@ function ItemMeta({ item }: { item: UIContentItem }) {
   );
 }
 
-function HomeRow({
+const HomeRow = React.memo(function HomeRow({
   row,
   progressByContent,
 }: {
@@ -521,7 +525,7 @@ function HomeRow({
     if (!el) return;
     el.scrollBy({
       left: direction * Math.max(el.clientWidth * 0.82, 280),
-      behavior: 'smooth',
+      behavior: IS_TIZEN_TV ? 'auto' : 'smooth',
     });
   };
 
@@ -577,9 +581,9 @@ function HomeRow({
       </div>
     </section>
   );
-}
+});
 
-function ContentCard({
+const ContentCard = React.memo(function ContentCard({
   item,
   progress,
   variant,
@@ -643,7 +647,7 @@ function ContentCard({
       </div>
     </Link>
   );
-}
+});
 
 function DetailsModal({ item, onClose }: { item: UIContentItem; onClose: () => void }) {
   useEffect(() => {

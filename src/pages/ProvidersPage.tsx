@@ -88,9 +88,15 @@ export function ProvidersPage() {
         isEnabled: true
       };
 
+      const isNewProvider = !editingProvider;
       await storage.providers.save(providerData as Provider);
       await loadProviders();
       closeModal();
+
+      // Auto-sync catalog immediately when adding a new Xtream provider
+      if (isNewProvider && providerData.type === 'xtream') {
+        void handleSync(providerData as Provider);
+      }
     } catch (err) {
       setError('Error guardando proveedor');
     }
@@ -238,13 +244,18 @@ export function ProvidersPage() {
             <p>
               Agrega un proveedor M3U/M3U8 o Xtream Codes para empezar a ver contenido.
             </p>
-            <button
-              type="button"
-              className="catalog-btn catalog-btn--primary"
-              onClick={() => openModal()}
-            >
-              + Agregar primer proveedor
-            </button>
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="catalog-btn catalog-btn--primary"
+                onClick={() => openModal()}
+              >
+                + Agregar primer proveedor
+              </button>
+              <Link to="/settings?tab=sync" className="catalog-btn catalog-btn--ghost">
+                Vincular con QR
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="providers-grid">
