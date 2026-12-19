@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
+import { getActiveProfileId } from '../services/profiles';
 import { PlaybackProgress, Provider, UIContentItem } from '../models';
 import { ChannelLogoImage, PosterImage } from '../components/ui/Image';
 import {
@@ -137,7 +138,10 @@ export function HomePage() {
         if (cancelled) return;
 
         const typedProviders = providersData as Provider[];
-        const typedProgress = progressData as PlaybackProgress[];
+        const activeProfileId = getActiveProfileId();
+        const typedProgress = (progressData as any[]).filter(
+          (entry) => (entry.profileId || 'default') === activeProfileId
+        ) as PlaybackProgress[];
         const enabledProviders = new Set(
           typedProviders.filter((provider) => provider.isEnabled !== false).map((provider) => provider.id)
         );
@@ -158,7 +162,26 @@ export function HomePage() {
           .slice(0, 14);
 
         const progressContent = await Promise.all(
-          latestProgress.map((entry) => storage.content.getById(entry.contentId))
+          latestProgress.map(async (entry: any) => {
+            const found = await storage.content.getById(entry.contentId);
+            if (found) return found;
+            if (entry.title || entry.streamUrl) {
+              return {
+                id: entry.contentId,
+                providerId: entry.providerId || '',
+                type: entry.contentType || 'movie',
+                name: entry.title || 'Continuar viendo',
+                poster: entry.poster,
+                streamUrl: entry.streamUrl,
+                categories: [],
+                genres: [],
+                seasonNumber: entry.seasonNumber,
+                episodeNumber: entry.episodeNumber,
+                seriesId: entry.seriesId,
+              } as UIContentItem;
+            }
+            return null;
+          })
         );
         if (cancelled) return;
 
@@ -256,9 +279,12 @@ export function HomePage() {
     };
 
     loadData();
+    const onProfileChange = () => loadData();
+    window.addEventListener('streambox:profiles-change', onProfileChange);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('streambox:profiles-change', onProfileChange);
     };
   }, []);
 
