@@ -189,13 +189,27 @@ export function Player({
       ? <VolumeLowIcon size={iconSize} />
       : <VolumeHighIcon size={iconSize} />;
 
+  const onEndedRef = useRef(onEnded);
+  const onErrorRef = useRef(onError);
+  const onProgressRef = useRef(onProgress);
+  const contentRef = useRef(content);
+  const configRef = useRef(config);
+
+  useEffect(() => {
+    onEndedRef.current = onEnded;
+    onErrorRef.current = onError;
+    onProgressRef.current = onProgress;
+    contentRef.current = content;
+    configRef.current = config;
+  }, [onEnded, onError, onProgress, content, config]);
+
   // Initialize engine
   useEffect(() => {
     let mounted = true;
     
     async function initEngine() {
       try {
-        const engine = await HlsJsEngineFactory.createEngine(config);
+        const engine = await HlsJsEngineFactory.createEngine(configRef.current);
         if (!mounted) {
           engine.destroy();
           return;
@@ -216,30 +230,30 @@ export function Player({
         });
 
         engine.on('timeupdate', ({ data }: PlayerEvent) => {
-          if (mounted && onProgress && data) {
-            onProgress(data.currentTime, data.duration);
+          if (mounted && onProgressRef.current && data) {
+            onProgressRef.current(data.currentTime, data.duration);
           }
         });
 
         engine.on('ended', () => {
-          if (mounted && onEnded) onEnded();
+          if (mounted && onEndedRef.current) onEndedRef.current();
         });
 
         engine.on('error', ({ data }: PlayerEvent) => {
-          if (mounted && onError && data?.error) {
-            onError(new Error(data.error.message));
+          if (mounted && onErrorRef.current && data?.error) {
+            onErrorRef.current(new Error(data.error.message));
           }
         });
 
         // Load source
-        await engine.load(source, content);
+        await engine.load(source, contentRef.current);
         
         if (autoPlay) {
           engine.play();
         }
       } catch (err) {
-        if (mounted && onError) {
-          onError(err instanceof Error ? err : new Error('Player init failed'));
+        if (mounted && onErrorRef.current) {
+          onErrorRef.current(err instanceof Error ? err : new Error('Player init failed'));
         }
       }
     }
@@ -253,7 +267,7 @@ export function Player({
         engineRef.current = null;
       }
     };
-  }, [source.url, config.hlsjsConfig, autoPlay, onEnded, onError, onProgress]);
+  }, [source.url, autoPlay]);
 
   // Keep fullscreen state in sync with the browser (Escape, remote, F11...)
   useEffect(() => {
@@ -355,6 +369,20 @@ export function Player({
         e.preventDefault();
         skip(config.doubleTapSeek);
         return;
+      }
+
+      // Close open player menus first on Return (10009) / Escape
+      if (e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back') {
+        if (showQualityMenu || showAudioMenu || showSubtitleMenu || showSpeedMenu || showSettings) {
+          e.preventDefault();
+          e.stopPropagation();
+          setShowQualityMenu(false);
+          setShowAudioMenu(false);
+          setShowSubtitleMenu(false);
+          setShowSpeedMenu(false);
+          setShowSettings(false);
+          return;
+        }
       }
 
       // In TV mode, show controls on any D-pad/Enter key and let D-pad navigate buttons.

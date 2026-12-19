@@ -108,7 +108,11 @@ function parseMkvElements(buf: Uint8Array, start: number, end: number): any[] {
 }
 
 async function fetchMkvTracksFromHeader(url: string): Promise<{ audio: XtreamAudioTrack[]; subtitles: XtreamSubtitleTrack[] }> {
-  const MAX_HEADER = 4 * 1024 * 1024; // 4 MB should contain the Tracks element
+  // On Samsung Tizen TV, native HTML5 <video> doesn't expose JS track switching for MKV; skip extra RAM/bandwidth
+  if (typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv')) {
+    return { audio: [], subtitles: [] };
+  }
+  const MAX_HEADER = 512 * 1024; // 512 KB is sufficient for the EBML Tracks header
   let buf: Uint8Array;
 
   // On HTTPS the MKV URL must go through the Cloudflare Worker.

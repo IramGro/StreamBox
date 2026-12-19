@@ -72,6 +72,20 @@ export function PlayerPage() {
   const [showUpNextBanner, setShowUpNextBanner] = useState(false);
   const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [liveChannels, setLiveChannels] = useState<UIContentItem[]>([]);
+  const lastProgressSaveRef = React.useRef<number>(0);
+  const upNextLeadRef = React.useRef<number>(60);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('streambox_upnext_seconds');
+      if (raw !== null) {
+        const n = parseInt(raw, 10);
+        if (Number.isFinite(n) && n >= 0) upNextLeadRef.current = n;
+      }
+    } catch {
+      // ignore
+    }
+  }, [type, id]);
 
   useEffect(() => {
     setShowUpNextBanner(false);
@@ -266,21 +280,24 @@ export function PlayerPage() {
         return `${baseUrl}/player_api.php?username=${encodeURIComponent(provider.config.username || '')}&password=${encodeURIComponent(provider.config.password || '')}&action=${action}&${idParam}=${encodeURIComponent(actionId)}`;
       };
 
-      try {
-        if (!iosMkvEarly) {
-          if (contentType === 'movie' && xtreamId) {
-            const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
-            if (apiUrl) await fetchTrackMetadata(apiUrl);
-          } else if (contentType === 'episode' && xtreamSeriesId) {
-            const apiUrl = await buildApiUrl('get_series_info', String(xtreamSeriesId));
-            if (apiUrl) await fetchTrackMetadata(apiUrl);
-          } else if (xtreamId) {
-            const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
-            if (apiUrl) await fetchTrackMetadata(apiUrl);
+      // Fire track metadata lookup in the background so playback starts immediately
+      if (!iosMkvEarly) {
+        void (async () => {
+          try {
+            if (contentType === 'movie' && xtreamId) {
+              const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
+              if (apiUrl) await fetchTrackMetadata(apiUrl);
+            } else if (contentType === 'episode' && xtreamSeriesId) {
+              const apiUrl = await buildApiUrl('get_series_info', String(xtreamSeriesId));
+              if (apiUrl) await fetchTrackMetadata(apiUrl);
+            } else if (xtreamId) {
+              const apiUrl = await buildApiUrl('get_vod_info', String(xtreamId));
+              if (apiUrl) await fetchTrackMetadata(apiUrl);
+            }
+          } catch (err) {
+            console.warn('Track metadata lookup skipped (non-fatal):', err);
           }
-        }
-      } catch (err) {
-        console.warn('Track metadata lookup skipped (non-fatal):', err);
+        })();
       }
 
       // Load progress (non-critical)
@@ -336,18 +353,7 @@ export function PlayerPage() {
     const percentage = (currentTime / duration) * 100;
 
     // Show non-blocking "Next episode" button during credits (configurable in Settings, default 60s)
-    const upNextLead = (() => {
-      try {
-        const raw = localStorage.getItem('streambox_upnext_seconds');
-        if (raw !== null) {
-          const n = parseInt(raw, 10);
-          if (Number.isFinite(n) && n >= 0) return n;
-        }
-      } catch {
-        // ignore
-      }
-      return 60;
-    })();
+    const upNextLead = upNextLeadRef.current;
     if (
       upNextLead > 0 &&
       nextEpisodeItem &&
@@ -357,9 +363,11 @@ export function PlayerPage() {
     ) {
       setShowUpNextBanner(true);
     }
-    
-      // Save progress every 15 seconds (scoped per profile)
-    if (Math.floor(currentTime) % 15 === 0) {
+
+    // Throttle progress saves to once every 5 seconds to avoid localStorage churn on TV
+    const now = Date.now();
+    if (now - lastProgressSaveRef.current >= 5000) {
+      lastProgressSaveRef.current = now;
       try {
         const profileId = getActiveProfileId();
         await storage.progress.save({
