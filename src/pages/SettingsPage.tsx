@@ -13,6 +13,7 @@ import {
   getQrPairingUrl,
   pushSyncToCloud,
   pullSyncFromCloud,
+  scheduleCloudPush,
 } from '../services/syncCloud';
 import { getTmdbApiKey, setTmdbApiKey } from '../services/tmdb';
 import { useTVMode } from '../hooks/useTVMode';
@@ -201,6 +202,7 @@ export function SettingsPage() {
       for (const item of all) {
         await storage.progress.remove(item.id);
       }
+      scheduleCloudPush();
       showToast('Historial de reproducción eliminado');
     } catch (err) {
       console.error('Error clearing progress:', err);
@@ -216,6 +218,7 @@ export function SettingsPage() {
       ]);
       for (const f of favs) await storage.favorites.remove(f.contentId);
       for (const w of watch) await storage.watchlist.remove(w.contentId);
+      scheduleCloudPush();
       showToast('Favoritos y lista eliminados');
     } catch (err) {
       console.error('Error clearing favorites:', err);
@@ -297,28 +300,30 @@ export function SettingsPage() {
                   </section>
                 )}
 
-                <section className="settings-section">
-                  <h2 className="settings-section-title">Reproductor en iPhone / iPad</h2>
-                  <p className="settings-description">
-                    Elige si quieres abrir automáticamente los videos en una app externa compatible con MKV, múltiples audios y subtítulos.
-                  </p>
-                  <div className="settings-field-group">
-                    <label className="settings-label" htmlFor="ios-auto-player">
-                      App externa por defecto
-                    </label>
-                    <select
-                      id="ios-auto-player"
-                      className="settings-select"
-                      value={autoPlayer}
-                      onChange={(e) => handleAutoPlayerChange(e.target.value as ExternalPlayerId)}
-                    >
-                      <option value="">Preguntar (usar reproductor web)</option>
-                      <option value="vlc">Abrir siempre en VLC</option>
-                      <option value="outplayer">Abrir siempre en Outplayer</option>
-                      <option value="infuse">Abrir siempre en Infuse</option>
-                    </select>
-                  </div>
-                </section>
+                {!isTizenTV && (
+                  <section className="settings-section">
+                    <h2 className="settings-section-title">Reproductor en iPhone / iPad</h2>
+                    <p className="settings-description">
+                      Elige si quieres abrir automáticamente los videos en una app externa compatible con MKV, múltiples audios y subtítulos.
+                    </p>
+                    <div className="settings-field-group">
+                      <label className="settings-label" htmlFor="ios-auto-player">
+                        App externa por defecto
+                      </label>
+                      <select
+                        id="ios-auto-player"
+                        className="settings-select"
+                        value={autoPlayer}
+                        onChange={(e) => handleAutoPlayerChange(e.target.value as ExternalPlayerId)}
+                      >
+                        <option value="">Preguntar (usar reproductor web)</option>
+                        <option value="vlc">Abrir siempre en VLC</option>
+                        <option value="outplayer">Abrir siempre en Outplayer</option>
+                        <option value="infuse">Abrir siempre en Infuse</option>
+                      </select>
+                    </div>
+                  </section>
+                )}
 
                 <section className="settings-section">
                   <h2 className="settings-section-title">Siguiente episodio (créditos)</h2>

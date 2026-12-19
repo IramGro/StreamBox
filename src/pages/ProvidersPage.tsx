@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { createXtreamSync } from '../services/xtream/sync';
+import { scheduleCloudPush } from '../services/syncCloud';
 import { Provider } from '../models';
 import { ProvidersIcon } from '../components/ui/Icons';
 import '../styles/catalog.css';
@@ -51,6 +52,18 @@ export function ProvidersPage() {
     loadProviders();
   }, []);
 
+  useEffect(() => {
+    if (!showModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back') {
+        e.preventDefault();
+        closeModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showModal]);
+
   const loadProviders = async () => {
     try {
       const data = await storage.providers.getAll();
@@ -67,17 +80,18 @@ export function ProvidersPage() {
     setError('');
 
     try {
+      const cleanUrl = formData.url.trim().replace(/\\/g, '/').replace(/\/+$/, '');
       const providerData: Partial<Provider> = {
         id: editingProvider?.id || `provider_${Date.now()}`,
-        name: formData.name,
+        name: formData.name.trim(),
         type: formData.type,
         config: {
-          name: formData.name,
-          url: formData.url,
-          baseUrl: formData.type === 'xtream' ? formData.url : undefined,
-          username: formData.username,
-          password: formData.password,
-          epgUrl: formData.epgUrl
+          name: formData.name.trim(),
+          url: cleanUrl,
+          baseUrl: formData.type === 'xtream' ? cleanUrl : undefined,
+          username: formData.username?.trim(),
+          password: formData.password?.trim(),
+          epgUrl: formData.epgUrl?.trim()
         },
         status: 'pending' as const,
         addedAt: editingProvider?.addedAt || Date.now(),
@@ -90,6 +104,7 @@ export function ProvidersPage() {
 
       const isNewProvider = !editingProvider;
       await storage.providers.save(providerData as Provider);
+      scheduleCloudPush();
       await loadProviders();
       closeModal();
 
@@ -106,6 +121,7 @@ export function ProvidersPage() {
     if (!confirm('¿Eliminar este proveedor?')) return;
     try {
       await storage.providers.remove(id);
+      scheduleCloudPush();
       await loadProviders();
     } catch (err) {
       setError('Error eliminando proveedor');
