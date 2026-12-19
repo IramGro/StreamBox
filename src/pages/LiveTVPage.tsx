@@ -127,13 +127,23 @@ export function LiveTVPage() {
     }
   };
 
+function isEventText(text?: string): boolean {
+  if (!text) return false;
+  return /\b(eventos?|events?|ppv)\b/i.test(text);
+}
+
   const groups = useMemo(() => {
     const counts = new Map<string, number>();
     channels.forEach((channel) => {
       if (channel.group) counts.set(channel.group, (counts.get(channel.group) || 0) + 1);
     });
     return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .sort((a, b) => {
+        const aEv = isEventText(a[0]) ? 1 : 0;
+        const bEv = isEventText(b[0]) ? 1 : 0;
+        if (aEv !== bEv) return bEv - aEv;
+        return b[1] - a[1] || a[0].localeCompare(b[0]);
+      })
       .map(([name, count]) => ({ name, count }));
   }, [channels]);
 
@@ -193,9 +203,12 @@ export function LiveTVPage() {
       );
     }
 
-    // Float favorite channels to the top in default view
-    if (selectedGroup === 'all' && favoriteIds.size > 0) {
+    // Float "Eventos" channels first, then favorite channels, in default view
+    if (selectedGroup === 'all') {
       result = [...result].sort((a, b) => {
+        const aEv = isEventText(a.group) || isEventText(a.name) ? 1 : 0;
+        const bEv = isEventText(b.group) || isEventText(b.name) ? 1 : 0;
+        if (aEv !== bEv) return bEv - aEv;
         const aFav = favoriteIds.has(a.id) ? 1 : 0;
         const bFav = favoriteIds.has(b.id) ? 1 : 0;
         return bFav - aFav;
