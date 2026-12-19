@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { getActiveProfileId } from '../services/profiles';
+import { getParentalConfig, isAdultItem } from '../services/parental';
 import { scheduleCloudPush } from '../services/syncCloud';
 import { UIContentItem, ContentType } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
@@ -46,9 +47,10 @@ export function FavoritesWatchlistPage() {
         resolved.filter((c): c is UIContentItem => Boolean(c)).map((c) => [c.id, c])
       );
 
+      const hideAdult = getParentalConfig().hideAdult;
       const favItems = favData
         .map(f => contentMap.get(f.contentId))
-        .filter((c): c is UIContentItem => !!c)
+        .filter((c): c is UIContentItem => !!c && (!hideAdult || !isAdultItem(c)))
         .sort((a, b) => {
           const fa = favData.find(f => f.contentId === a.id);
           const fb = favData.find(f => f.contentId === b.id);
@@ -57,7 +59,7 @@ export function FavoritesWatchlistPage() {
 
       const watchItems = watchData
         .map(w => contentMap.get(w.contentId))
-        .filter((c): c is UIContentItem => !!c)
+        .filter((c): c is UIContentItem => !!c && (!hideAdult || !isAdultItem(c)))
         .sort((a, b) => {
           const wa = watchData.find(w => w.contentId === a.id);
           const wb = watchData.find(w => w.contentId === b.id);
@@ -99,16 +101,19 @@ export function FavoritesWatchlistPage() {
 
   const handleMoveToWatchlist = async (content: UIContentItem) => {
     try {
-      await storage.favorites.remove(content.id);
+      const profileId = getActiveProfileId();
+      await storage.favorites.remove(content.id, profileId);
       await storage.watchlist.add({
-        id: `watch_${Date.now()}`,
+        id: `watch_${profileId}_${content.id}`,
         contentId: content.id,
         providerId: content.providerId,
         contentType: content.type,
-        addedAt: Date.now()
-      });
+        addedAt: Date.now(),
+        profileId,
+      } as any);
       setFavorites(prev => prev.filter(c => c.id !== content.id));
       setWatchlist(prev => [content, ...prev.filter(c => c.id !== content.id)]);
+      scheduleCloudPush();
     } catch (err) {
       console.error('Error moving to watchlist:', err);
     }
@@ -116,16 +121,19 @@ export function FavoritesWatchlistPage() {
 
   const handleMoveToFavorites = async (content: UIContentItem) => {
     try {
+      const profileId = getActiveProfileId();
       await storage.watchlist.remove(content.id);
       await storage.favorites.add({
-        id: `fav_${Date.now()}`,
+        id: `fav_${profileId}_${content.id}`,
         contentId: content.id,
         providerId: content.providerId,
         contentType: content.type,
-        addedAt: Date.now()
-      });
+        addedAt: Date.now(),
+        profileId,
+      } as any);
       setWatchlist(prev => prev.filter(c => c.id !== content.id));
       setFavorites(prev => [content, ...prev.filter(c => c.id !== content.id)]);
+      scheduleCloudPush();
     } catch (err) {
       console.error('Error moving to favorites:', err);
     }
@@ -185,25 +193,26 @@ export function FavoritesWatchlistPage() {
           </div>
 
           <div className="catalog-toolbar-filters">
-            <label className="catalog-select">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="catalog-select-icon">
-                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-              </svg>
-              <select
-                value={filterType}
-                onChange={(event) => setFilterType(event.target.value as any)}
-                aria-label="Filtrar por tipo"
-              >
-                <option value="all">Todo</option>
-                <option value="movie">Películas</option>
-                <option value="series">Series</option>
-                <option value="episode">Episodios</option>
-                <option value="live">TV en vivo</option>
-              </select>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="catalog-select-chevron">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </label>
+            <div className="provider-type-pills" role="group" aria-label="Filtrar por tipo">
+              {(
+                [
+                  { value: 'all', label: 'Todo' },
+                  { value: 'movie', label: 'Películas' },
+                  { value: 'series', label: 'Series' },
+                  { value: 'live', label: 'TV en vivo' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`catalog-chip${filterType === opt.value ? ' is-active' : ''}`}
+                  aria-pressed={filterType === opt.value}
+                  onClick={() => setFilterType(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
 
             <span className="catalog-results" aria-live="polite">
               <strong>{filteredItems.length.toLocaleString('es-ES')}</strong> items

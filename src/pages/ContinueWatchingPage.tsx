@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { getActiveProfileId } from '../services/profiles';
+import { getParentalConfig, isAdultItem } from '../services/parental';
+import { scheduleCloudPush } from '../services/syncCloud';
 import { UIContentItem, ContentType, PlaybackProgress } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
 import { PosterImage } from '../components/ui/Image';
@@ -60,6 +62,7 @@ export function ContinueWatchingPage() {
           .map((s) => [s.id, s.poster || s.backdrop])
       );
 
+      const hideAdult = getParentalConfig().hideAdult;
       const filtered = activeProgress
         .map((p: any): ProgressWithContent => {
           const fallbackPoster = p.poster || (p.seriesId ? seriesPosterMap.get(p.seriesId) : undefined);
@@ -91,7 +94,7 @@ export function ContinueWatchingPage() {
           }
           return { ...p, content: undefined };
         })
-        .filter((p) => p.content)
+        .filter((p) => p.content && (!hideAdult || !isAdultItem(p.content)))
         .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt);
 
       setItems(filtered);
@@ -106,6 +109,7 @@ export function ContinueWatchingPage() {
     try {
       await storage.progress.remove(progressId);
       setItems(prev => prev.filter((p) => p.id !== progressId));
+      scheduleCloudPush();
     } catch (err) {
       console.error('Error removing from continue watching:', err);
     }
@@ -143,7 +147,7 @@ export function ContinueWatchingPage() {
     );
   }
 
-  if (filteredItems.length === 0) {
+  if (items.length === 0) {
     return (
       <div className="catalog-page">
         <div className="catalog-empty catalog-empty--page">
@@ -225,42 +229,25 @@ export function ContinueWatchingPage() {
         </div>
 
         <div className="catalog-toolbar-filters">
-          <label className="catalog-select">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="catalog-select-icon"
-            >
-              <path d="M18 6L6 18m6-8v12a2 2 0 0 0 4 0V6a2 2 0 0 0-4 0z" />
-              <line x1="6" y1="6" x2="6.01" y2="6" />
-            </svg>
-            <select
-              value={filterType}
-              onChange={(event) => setFilterType(event.target.value as any)}
-              aria-label="Filtrar por tipo"
-            >
-              <option value="all">Todo</option>
-              <option value="movie">Películas</option>
-              <option value="series">Series</option>
-              <option value="episode">Episodios</option>
-              <option value="live">TV en vivo</option>
-            </select>
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="catalog-select-chevron"
-            >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </label>
+          <div className="provider-type-pills" role="group" aria-label="Filtrar por tipo">
+            {(
+              [
+                { value: 'all', label: 'Todo' },
+                { value: 'movie', label: 'Películas' },
+                { value: 'episode', label: 'Episodios' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={`catalog-chip${filterType === opt.value ? ' is-active' : ''}`}
+                aria-pressed={filterType === opt.value}
+                onClick={() => setFilterType(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
           <span className="catalog-results" aria-live="polite">
             <strong>{filteredItems.length.toLocaleString('es-ES')}</strong> items
