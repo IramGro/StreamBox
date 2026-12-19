@@ -371,9 +371,10 @@ export function PlayerPage() {
   const handleEnded = useCallback(async () => {
     if (!content) return;
     
-    // Mark as completed
+    // Mark as completed (scoped per profile)
+    const profileId = getActiveProfileId();
     await storage.progress.save({
-      id: `prog_${content.id}`,
+      id: `prog_${profileId}_${content.id}`,
       contentId: content.id,
       providerId: content.providerId,
       contentType: content.type,
@@ -387,8 +388,12 @@ export function PlayerPage() {
       seasonNumber: (content as any).seasonNumber,
       episodeNumber: (content as any).episodeNumber,
       seriesId: (content as any).seriesId,
+      title: content.name,
+      poster: content.poster,
+      profileId,
       sessions: []
-    });
+    } as any);
+    scheduleCloudPush(1000);
 
     // Auto-play next episode for series
     if (content.type === 'episode' || content.type === 'series') {

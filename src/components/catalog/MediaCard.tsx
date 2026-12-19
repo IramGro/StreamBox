@@ -85,7 +85,7 @@ export function MediaCard({ item, to, mode, meta, actionLabel, isNew = false }: 
         } as any);
         favoriteIdsSet?.add(item.id);
       } else {
-        await storage.favorites.remove(item.id);
+        await storage.favorites.remove(item.id, getActiveProfileId());
         favoriteIdsSet?.delete(item.id);
       }
       scheduleCloudPush();

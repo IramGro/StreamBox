@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { filterParentalItems } from '../services/parental';
+import { getActiveProfileId } from '../services/profiles';
+import { scheduleCloudPush } from '../services/syncCloud';
 import { UIContentItem, EPGProgram } from '../models';
 import { ChannelLogoImage } from '../components/ui/Image';
 import {
@@ -88,8 +90,15 @@ export function LiveTVPage() {
         storage.favorites.getAll(),
       ]);
 
+      const profileId = getActiveProfileId();
       setChannels(filterParentalItems(contentData.items));
-      setFavoriteIds(new Set(favData.map((f) => f.contentId)));
+      setFavoriteIds(
+        new Set(
+          favData
+            .filter((f: any) => (f.profileId || 'default') === profileId)
+            .map((f) => f.contentId)
+        )
+      );
       setVisibleChannels(PAGE_SIZE);
 
       if (epgData?.programs) {
@@ -127,17 +136,20 @@ export function LiveTVPage() {
     setFavoriteIds(next);
 
     try {
+      const profileId = getActiveProfileId();
       if (isFav) {
-        await storage.favorites.remove(channel.id);
+        await storage.favorites.remove(channel.id, profileId);
       } else {
         await storage.favorites.add({
-          id: `fav_${channel.id}`,
+          id: `fav_${profileId}_${channel.id}`,
           contentId: channel.id,
           providerId: channel.providerId,
           contentType: 'live',
           addedAt: Date.now(),
-        });
+          profileId,
+        } as any);
       }
+      scheduleCloudPush();
     } catch (err) {
       console.error('Error toggling live favorite:', err);
     }

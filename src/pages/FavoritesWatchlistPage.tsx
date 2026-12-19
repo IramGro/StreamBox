@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { getActiveProfileId } from '../services/profiles';
+import { scheduleCloudPush } from '../services/syncCloud';
 import { UIContentItem, ContentType } from '../models';
 import { useTVMode } from '../hooks/useTVMode';
 import { PosterImage } from '../components/ui/Image';
@@ -79,8 +80,9 @@ export function FavoritesWatchlistPage() {
 
   const handleRemoveFavorite = async (contentId: string) => {
     try {
-      await storage.favorites.remove(contentId);
+      await storage.favorites.remove(contentId, getActiveProfileId());
       setFavorites(prev => prev.filter(c => c.id !== contentId));
+      scheduleCloudPush();
     } catch (err) {
       console.error('Error removing favorite:', err);
     }

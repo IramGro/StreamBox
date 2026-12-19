@@ -501,7 +501,7 @@ function MovieDetail({ movie, onClose }: { movie: UIContentItem; onClose: () => 
           profileId,
         } as any);
       } else {
-        await storage.favorites.remove(movie.id);
+        await storage.favorites.remove(movie.id, profileId);
       }
       scheduleCloudPush();
     } catch {
