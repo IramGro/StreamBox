@@ -20,6 +20,20 @@ const typePlaceholders: Record<string, string> = {
   channel: '📡',
 };
 
+function optimizeImageUrl(url?: string, type?: string): string | undefined {
+  if (!url) return undefined;
+  let resolved = proxyXtreamUrl(url);
+  if (
+    type === 'poster' &&
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('tizen-tv') &&
+    resolved.includes('image.tmdb.org/t/p/')
+  ) {
+    resolved = resolved.replace(/\/t\/p\/(original|w500|w780|w1280)\//i, '/t/p/w300/');
+  }
+  return resolved;
+}
+
 export function RobustImage({ 
   src, 
   fallbackSrc, 
@@ -31,8 +45,8 @@ export function RobustImage({
   onLoad,
   ...props
 }: ImageProps) {
-  const resolvedSrc = src ? proxyXtreamUrl(src) : undefined;
-  const resolvedFallback = fallbackSrc ? proxyXtreamUrl(fallbackSrc) : undefined;
+  const resolvedSrc = optimizeImageUrl(src, type);
+  const resolvedFallback = optimizeImageUrl(fallbackSrc, type);
 
   const [currentSrc, setCurrentSrc] = useState<string | undefined>(resolvedSrc);
   const [hasError, setHasError] = useState(false);

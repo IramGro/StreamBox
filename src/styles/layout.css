@@ -462,6 +462,7 @@ html.tizen-tv .app-topbar-nav {
 /* Samsung Tizen TV 10-foot scaling (1920x1080 viewed from couch) */
 html.tizen-tv {
   font-size: 22px;
+  scroll-behavior: auto !important;
 }
 
 html.tizen-tv .app-topbar {

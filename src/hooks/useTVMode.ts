@@ -105,24 +105,43 @@ export function useFocusManagement() {
   }, []);
 
   const focusDirectional = useCallback((container: HTMLElement, direction: 'up' | 'down' | 'left' | 'right') => {
-    const focusable = Array.from(container.querySelectorAll<HTMLElement>(focusableSelector))
-      .filter(el => el.offsetParent !== null && !el.hasAttribute('disabled'));
-    
-    const current = document.activeElement as HTMLElement;
+    const candidates = container.querySelectorAll<HTMLElement>(focusableSelector);
+    const current = document.activeElement as HTMLElement | null;
+
     if (!current || !container.contains(current)) {
-      focusable[0]?.focus();
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i];
+        if (!el.hasAttribute('disabled') && el.offsetParent !== null) {
+          el.focus();
+          return;
+        }
+      }
       return;
     }
 
     const currentRect = current.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 400;
     let bestMatch: HTMLElement | null = null;
     let bestDistance = Infinity;
 
-    focusable.forEach(el => {
-      if (el === current) return;
-      const rect = el.getBoundingClientRect();
-      let distance = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (el === current || el.hasAttribute('disabled')) continue;
 
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (
+        rect.bottom < -margin ||
+        rect.top > vh + margin ||
+        rect.right < -margin ||
+        rect.left > vw + margin
+      ) {
+        continue;
+      }
+
+      let distance = 0;
       switch (direction) {
         case 'right':
           if (rect.left >= currentRect.right) distance = rect.left - currentRect.right + Math.abs(rect.top - currentRect.top);
@@ -142,7 +161,7 @@ export function useFocusManagement() {
         bestDistance = distance;
         bestMatch = el;
       }
-    });
+    }
 
     bestMatch?.focus();
   }, []);
