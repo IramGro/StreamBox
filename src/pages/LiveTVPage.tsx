@@ -147,7 +147,7 @@ function isEventText(text?: string): boolean {
       .map(([name, count]) => ({ name, count }));
   }, [channels]);
 
-  const topGroups = useMemo(() => groups.slice(0, 8), [groups]);
+  const topGroups = useMemo(() => groups.slice(0, IS_TIZEN_TV ? 12 : 8), [groups]);
 
   const toggleFavorite = async (channel: UIContentItem) => {
     const isFav = favoriteIds.has(channel.id);
@@ -389,7 +389,7 @@ function isEventText(text?: string): boolean {
           </div>
 
           <div className="catalog-toolbar-filters">
-            {groups.length > 0 && (
+            {!IS_TIZEN_TV && groups.length > 0 && (
               <label className="catalog-select">
                 <FilterIcon size={14} className="catalog-select-icon" />
                 <select
@@ -525,6 +525,7 @@ function isEventText(text?: string): boolean {
                       }}
                       content={previewChannel}
                       autoPlay={true}
+                      isMiniPreview={true}
                     />
                   </div>
                   <div className="live-split-player-bar">

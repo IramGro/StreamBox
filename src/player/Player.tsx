@@ -47,6 +47,7 @@ interface PlayerProps {
   onError?: (error: Error) => void;
   onProgress?: (currentTime: number, duration: number) => void;
   onBack?: () => void;
+  isMiniPreview?: boolean;
 }
 
 interface PlayerControlsProps {
@@ -114,7 +115,8 @@ export function Player({
   onEnded,
   onError,
   onProgress,
-  onBack
+  onBack,
+  isMiniPreview = false
 }: PlayerProps) {
   const { isTVMode } = useTVMode();
   const isTizenTV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
@@ -329,7 +331,7 @@ export function Player({
 
   // Always focus Play/Pause button in TV mode when controls become visible
   useEffect(() => {
-    if (!isTVMode || !showControls) return;
+    if (isMiniPreview || !isTVMode || !showControls) return;
     const raf = window.requestAnimationFrame(() => {
       const container = containerRef.current;
       if (!container) return;
@@ -343,6 +345,7 @@ export function Player({
 
   // Keyboard/Remote handlers
   useEffect(() => {
+    if (isMiniPreview) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       // Samsung Tizen remote media keys
       if (e.keyCode === 10252 || e.key === 'MediaPlayPause') {
@@ -452,7 +455,7 @@ export function Player({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [state.isPlaying, state.isFullscreen, state.volume, config.doubleTapSeek, isTVMode, showControls]);
+  }, [isMiniPreview, state.isPlaying, state.isFullscreen, state.volume, config.doubleTapSeek, isTVMode, showControls]);
 
   // Mouse/Touch handlers
   const handleMouseMove = useCallback(() => {
@@ -684,7 +687,7 @@ export function Player({
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       onTouchStart={handleMouseMove}
-      tabIndex={0}
+      tabIndex={isMiniPreview ? -1 : 0}
       role="region"
       aria-label="Reproductor de video"
     >
@@ -702,7 +705,7 @@ export function Player({
         </div>
       )}
 
-      {showControls && (
+      {!isMiniPreview && showControls && (
         <>
           {/* Top bar - Info */}
           <div style={{ ...styles.topBar, ...(isCompact ? styles.topBarCompact : {}), ...(isNarrow ? styles.topBarNarrow : {}) }}>
