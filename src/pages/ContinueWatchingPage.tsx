@@ -40,10 +40,30 @@ export function ContinueWatchingPage() {
       );
 
       const filtered = activeProgress
-        .map((p): ProgressWithContent => ({
-          ...p,
-          content: contentMap.get(p.contentId),
-        }))
+        .map((p: any): ProgressWithContent => {
+          const found = contentMap.get(p.contentId);
+          if (found) return { ...p, content: found };
+          // Fallback for episodes/movies synced from another device before local catalog sync
+          if (p.title || p.streamUrl) {
+            return {
+              ...p,
+              content: {
+                id: p.contentId,
+                providerId: p.providerId || '',
+                type: p.contentType || 'movie',
+                name: p.title || 'Continuar viendo',
+                poster: p.poster,
+                streamUrl: p.streamUrl,
+                categories: [],
+                genres: [],
+                seasonNumber: p.seasonNumber,
+                episodeNumber: p.episodeNumber,
+                seriesId: p.seriesId,
+              } as UIContentItem,
+            };
+          }
+          return { ...p, content: undefined };
+        })
         .filter((p) => p.content)
         .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt);
 

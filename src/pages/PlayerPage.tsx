@@ -356,6 +356,8 @@ export function PlayerPage() {
           seasonNumber: (content as any).seasonNumber,
           episodeNumber: (content as any).episodeNumber,
           seriesId: (content as any).seriesId,
+          title: content.name,
+          poster: content.poster,
           profileId,
           sessions: []
         } as any);

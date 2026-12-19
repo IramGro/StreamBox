@@ -35,6 +35,21 @@ const storage = {
         const prefs = JSON.parse(savedPrefs);
         Object.entries(prefs).forEach(([k, v]) => memoryStorage.prefs.set(k, v));
       }
+      const savedProgress = localStorage.getItem('streambox_progress_v1');
+      if (savedProgress) {
+        const list = JSON.parse(savedProgress);
+        if (Array.isArray(list)) list.forEach((p: any) => p?.id && memoryStorage.progress.set(p.id, p));
+      }
+      const savedFavorites = localStorage.getItem('streambox_favorites_v1');
+      if (savedFavorites) {
+        const list = JSON.parse(savedFavorites);
+        if (Array.isArray(list)) list.forEach((f: any) => f?.id && memoryStorage.favorites.set(f.id, f));
+      }
+      const savedWatchlist = localStorage.getItem('streambox_watchlist_v1');
+      if (savedWatchlist) {
+        const list = JSON.parse(savedWatchlist);
+        if (Array.isArray(list)) list.forEach((w: any) => w?.id && memoryStorage.watchlist.set(w.id, w));
+      }
 
       // Restore catalog from IndexedDB
       const [savedContent, savedCategories] = await Promise.all([
@@ -196,18 +211,38 @@ const storage = {
 
   progress: {
     get: async (contentId: string) => memoryStorage.progress.get(contentId),
-    save: async (progress: any) => { memoryStorage.progress.set(progress.id, progress); },
-    remove: async (id: string) => memoryStorage.progress.delete(id),
+    save: async (progress: any) => {
+      memoryStorage.progress.set(progress.id, progress);
+      try {
+        localStorage.setItem('streambox_progress_v1', JSON.stringify(Array.from(memoryStorage.progress.values())));
+      } catch { /* ignore */ }
+    },
+    remove: async (id: string) => {
+      memoryStorage.progress.delete(id);
+      try {
+        localStorage.setItem('streambox_progress_v1', JSON.stringify(Array.from(memoryStorage.progress.values())));
+      } catch { /* ignore */ }
+    },
     getAll: async () => Array.from(memoryStorage.progress.values()),
   },
 
   favorites: {
     getAll: async () => Array.from(memoryStorage.favorites.values()),
-    add: async (favorite: any) => { memoryStorage.favorites.set(favorite.id, favorite); },
-    remove: async (contentId: string) => {
+    add: async (favorite: any) => {
+      memoryStorage.favorites.set(favorite.id, favorite);
+      try {
+        localStorage.setItem('streambox_favorites_v1', JSON.stringify(Array.from(memoryStorage.favorites.values())));
+      } catch { /* ignore */ }
+    },
+    remove: async (contentId: string, profileId?: string) => {
       for (const [id, fav] of memoryStorage.favorites.entries()) {
-        if (fav.contentId === contentId) memoryStorage.favorites.delete(id);
+        if (fav.contentId === contentId && (!profileId || (fav.profileId || 'default') === profileId)) {
+          memoryStorage.favorites.delete(id);
+        }
       }
+      try {
+        localStorage.setItem('streambox_favorites_v1', JSON.stringify(Array.from(memoryStorage.favorites.values())));
+      } catch { /* ignore */ }
     },
   },
 
@@ -217,11 +252,19 @@ const storage = {
       items.sort((a, b) => b.addedAt - a.addedAt);
       return limit ? items.slice(0, limit) : items;
     },
-    add: async (item: any) => { memoryStorage.watchlist.set(item.id, item); },
+    add: async (item: any) => {
+      memoryStorage.watchlist.set(item.id, item);
+      try {
+        localStorage.setItem('streambox_watchlist_v1', JSON.stringify(Array.from(memoryStorage.watchlist.values())));
+      } catch { /* ignore */ }
+    },
     remove: async (contentId: string) => {
       for (const [id, item] of memoryStorage.watchlist.entries()) {
         if (item.contentId === contentId) memoryStorage.watchlist.delete(id);
       }
+      try {
+        localStorage.setItem('streambox_watchlist_v1', JSON.stringify(Array.from(memoryStorage.watchlist.values())));
+      } catch { /* ignore */ }
     },
   },
 
