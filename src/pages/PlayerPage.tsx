@@ -189,8 +189,29 @@ export function PlayerPage() {
 
     try {
       const contentType = type as ContentType;
-      const item = await storage.content.getById(id);
-      
+      let item = await storage.content.getById(id);
+
+      // Fallback for episodes/movies synced via Cloud Sync before local catalog/series episodes are downloaded
+      if (!item) {
+        const allProgress = await storage.progress.getAll();
+        const progMatch: any = allProgress.find((p: any) => p.contentId === id && p.streamUrl);
+        if (progMatch) {
+          item = {
+            id: progMatch.contentId,
+            providerId: progMatch.providerId || '',
+            type: progMatch.contentType || contentType,
+            name: progMatch.title || 'Reproduciendo',
+            poster: progMatch.poster,
+            streamUrl: progMatch.streamUrl,
+            categories: [],
+            genres: [],
+            seasonNumber: progMatch.seasonNumber,
+            episodeNumber: progMatch.episodeNumber,
+            seriesId: progMatch.seriesId,
+          } as UIContentItem;
+        }
+      }
+
       if (!item) {
         setError('Contenido no encontrado');
         setLoading(false);
