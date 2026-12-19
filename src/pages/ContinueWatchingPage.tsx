@@ -48,10 +48,28 @@ export function ContinueWatchingPage() {
         resolved.filter((c): c is UIContentItem => Boolean(c)).map((c) => [c.id, c])
       );
 
+      const uniqueSeriesIds = Array.from(
+        new Set(activeProgress.map((p: any) => p.seriesId).filter(Boolean))
+      );
+      const resolvedSeries = await Promise.all(
+        uniqueSeriesIds.map((sid) => storage.content.getById(sid as string))
+      );
+      const seriesPosterMap = new Map(
+        resolvedSeries
+          .filter((s): s is UIContentItem => Boolean(s && (s.poster || s.backdrop)))
+          .map((s) => [s.id, s.poster || s.backdrop])
+      );
+
       const filtered = activeProgress
         .map((p: any): ProgressWithContent => {
+          const fallbackPoster = p.poster || (p.seriesId ? seriesPosterMap.get(p.seriesId) : undefined);
           const found = contentMap.get(p.contentId);
-          if (found) return { ...p, content: found };
+          if (found) {
+            return {
+              ...p,
+              content: found.poster ? found : { ...found, poster: fallbackPoster },
+            };
+          }
           // Fallback for episodes/movies synced from another device before local catalog sync
           if (p.title || p.streamUrl) {
             return {
@@ -61,7 +79,7 @@ export function ContinueWatchingPage() {
                 providerId: p.providerId || '',
                 type: p.contentType || 'movie',
                 name: p.title || 'Continuar viendo',
-                poster: p.poster,
+                poster: fallbackPoster,
                 streamUrl: p.streamUrl,
                 categories: [],
                 genres: [],

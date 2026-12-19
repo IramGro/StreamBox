@@ -167,14 +167,18 @@ export function HomePage() {
         const progressContent = await Promise.all(
           latestProgress.map(async (entry: any) => {
             const found = await storage.content.getById(entry.contentId);
-            if (found) return found;
+            const parentSeries = entry.seriesId ? await storage.content.getById(entry.seriesId) : null;
+            const fallbackPoster = entry.poster || parentSeries?.poster || parentSeries?.backdrop;
+            if (found) {
+              return found.poster ? found : { ...found, poster: fallbackPoster };
+            }
             if (entry.title || entry.streamUrl) {
               return {
                 id: entry.contentId,
                 providerId: entry.providerId || '',
                 type: entry.contentType || 'movie',
                 name: entry.title || 'Continuar viendo',
-                poster: entry.poster,
+                poster: fallbackPoster,
                 streamUrl: entry.streamUrl,
                 categories: [],
                 genres: [],
