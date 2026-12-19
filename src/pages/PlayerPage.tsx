@@ -264,9 +264,13 @@ export function PlayerPage() {
 
       // Load progress (non-critical)
       try {
-        const progressData = await storage.progress.get(id);
+        const profileId = getActiveProfileId();
+        const allProgress = await storage.progress.getAll();
+        const progressData = allProgress.find(
+          (p: any) => p.contentId === id && (p.profileId || 'default') === profileId
+        );
         if (progressData) {
-          setProgress(progressData);
+          setProgress(progressData as EpisodeProgress);
         }
       } catch (err) {
         console.warn('Could not load progress (non-fatal):', err);

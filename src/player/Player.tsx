@@ -294,7 +294,7 @@ export function Player({
 
     const applySeek = () => {
       if (appliedStartTimeRef.current === content.id) return;
-      if (Number.isFinite(video.duration) && startTime < video.duration - 15) {
+      if (Number.isFinite(video.duration) && video.duration > 0 && startTime < video.duration - 15) {
         video.currentTime = startTime;
         appliedStartTimeRef.current = content.id;
       }
@@ -302,10 +302,15 @@ export function Player({
 
     if (video.readyState >= 1) {
       applySeek();
-    } else {
-      video.addEventListener('loadedmetadata', applySeek, { once: true });
-      return () => video.removeEventListener('loadedmetadata', applySeek);
     }
+    video.addEventListener('loadedmetadata', applySeek);
+    video.addEventListener('canplay', applySeek);
+    video.addEventListener('playing', applySeek);
+    return () => {
+      video.removeEventListener('loadedmetadata', applySeek);
+      video.removeEventListener('canplay', applySeek);
+      video.removeEventListener('playing', applySeek);
+    };
   }, [startTime, content.id, content.type, source.url]);
 
   // Always focus Play/Pause button in TV mode when controls become visible
