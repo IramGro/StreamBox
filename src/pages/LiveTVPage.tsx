@@ -22,6 +22,25 @@ import '../styles/catalog.css';
 const IS_TIZEN_TV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
 const PAGE_SIZE = IS_TIZEN_TV ? 24 : 120;
 const RECENT_LIVE_KEY = 'streambox_recent_live_v1';
+const LIVE_STATE_KEY = 'streambox_live_state_v1';
+
+function loadSavedLiveState(): { channelId?: string; selectedGroup?: string; visibleChannels?: number } {
+  try {
+    const raw = sessionStorage.getItem(LIVE_STATE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLiveState(patch: { channelId?: string; selectedGroup?: string; visibleChannels?: number }) {
+  try {
+    const prev = loadSavedLiveState();
+    sessionStorage.setItem(LIVE_STATE_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch {
+    // ignore
+  }
+}
 
 function loadRecentLiveIds(): string[] {
   try {
@@ -75,10 +94,16 @@ export function LiveTVPage() {
   const [viewMode, setViewMode] = useState<'split' | 'grid' | 'guide'>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 900 ? 'split' : 'grid'
   );
+  const savedState = useRef(loadSavedLiveState());
   const [previewChannel, setPreviewChannel] = useState<UIContentItem | null>(null);
-  const [visibleChannels, setVisibleChannels] = useState(PAGE_SIZE);
+  const [visibleChannels, setVisibleChannels] = useState<number>(
+    () => savedState.current.visibleChannels || PAGE_SIZE
+  );
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedGroup, setSelectedGroup] = useState('all');
+  const [selectedGroup, setSelectedGroup] = useState<string>(
+    () => savedState.current.selectedGroup || 'all'
+  );
+  const isFirstFilterRender = useRef(true);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const [recentIds, setRecentIds] = useState<string[]>(() => loadRecentLiveIds());
 
@@ -110,7 +135,6 @@ export function LiveTVPage() {
             .map((f) => f.contentId)
         )
       );
-      setVisibleChannels(PAGE_SIZE);
 
       if (epgData?.programs) {
         const epgMap = new Map<string, EPGProgram[]>();
@@ -132,6 +156,18 @@ function isEventText(text?: string): boolean {
   return /\b(eventos?|events?|ppv)\b/i.test(text);
 }
 
+function isLatinoText(text?: string): boolean {
+  if (!text) return false;
+  return /\b(latino|latinos|lat|mx|mex|mexico|méxico|es|esp|español|espanol|latam)\b/i.test(text);
+}
+
+function eventPriority(group?: string, name?: string): number {
+  const isEv = isEventText(group) || isEventText(name);
+  if (!isEv) return 0;
+  const isLat = isLatinoText(group) || isLatinoText(name);
+  return isLat ? 2 : 1;
+}
+
   const groups = useMemo(() => {
     const counts = new Map<string, number>();
     channels.forEach((channel) => {
@@ -139,8 +175,8 @@ function isEventText(text?: string): boolean {
     });
     return Array.from(counts.entries())
       .sort((a, b) => {
-        const aEv = isEventText(a[0]) ? 1 : 0;
-        const bEv = isEventText(b[0]) ? 1 : 0;
+        const aEv = eventPriority(a[0]);
+        const bEv = eventPriority(b[0]);
         if (aEv !== bEv) return bEv - aEv;
         return b[1] - a[1] || a[0].localeCompare(b[0]);
       })
@@ -203,11 +239,11 @@ function isEventText(text?: string): boolean {
       );
     }
 
-    // Float "Eventos" channels first, then favorite channels, in default view
+    // Float "Eventos Latinos" first, then other "Eventos", then favorite channels, in default view
     if (selectedGroup === 'all') {
       result = [...result].sort((a, b) => {
-        const aEv = isEventText(a.group) || isEventText(a.name) ? 1 : 0;
-        const bEv = isEventText(b.group) || isEventText(b.name) ? 1 : 0;
+        const aEv = eventPriority(a.group, a.name);
+        const bEv = eventPriority(b.group, b.name);
         if (aEv !== bEv) return bEv - aEv;
         const aFav = favoriteIds.has(a.id) ? 1 : 0;
         const bFav = favoriteIds.has(b.id) ? 1 : 0;
@@ -219,8 +255,17 @@ function isEventText(text?: string): boolean {
   }, [channels, selectedGroup, searchQuery, favoriteIds, recentIds]);
 
   useEffect(() => {
+    if (isFirstFilterRender.current) {
+      isFirstFilterRender.current = false;
+      return;
+    }
     setVisibleChannels(PAGE_SIZE);
+    saveLiveState({ selectedGroup, visibleChannels: PAGE_SIZE });
   }, [selectedGroup, searchQuery]);
+
+  useEffect(() => {
+    saveLiveState({ visibleChannels });
+  }, [visibleChannels]);
 
   const featuredChannels = useMemo(
     () => channels.filter((channel) => channel.logo).slice(0, 6),
@@ -248,15 +293,26 @@ function isEventText(text?: string): boolean {
     ? filteredChannels.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
     : filteredChannels.slice(0, visibleChannels);
 
-  // Auto-select first channel for mini-player preview when entering split mode
+  // Restore last selected channel (or auto-select first) when entering split mode
   useEffect(() => {
     if (viewMode === 'split' && !previewChannel && filteredChannels.length > 0) {
-      setPreviewChannel(filteredChannels[0]);
+      const savedId = savedState.current.channelId;
+      const restored = savedId ? filteredChannels.find((c) => c.id === savedId) : null;
+      const target = restored || filteredChannels[0];
+      setPreviewChannel(target);
+      if (restored) {
+        window.requestAnimationFrame(() => {
+          const activeEl = document.querySelector<HTMLElement>('.live-split-item.is-active .live-split-item-btn');
+          activeEl?.scrollIntoView({ block: 'center', behavior: 'auto' });
+          if (IS_TIZEN_TV) activeEl?.focus();
+        });
+      }
     }
   }, [viewMode, previewChannel, filteredChannels]);
 
   const handleSelectSplitChannel = (channel: UIContentItem) => {
     handleOpenChannel(channel.id);
+    saveLiveState({ channelId: channel.id, selectedGroup, visibleChannels });
     if (previewChannel?.id === channel.id) {
       navigate(`/player/live/${channel.id}`);
     } else {
