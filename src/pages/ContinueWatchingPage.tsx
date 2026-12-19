@@ -29,9 +29,18 @@ export function ContinueWatchingPage() {
     try {
       const profileId = getActiveProfileId();
       const progressData = await storage.progress.getAll();
-      const activeProgress = progressData.filter(
+      const rawActive = progressData.filter(
         (p: any) => p.percentage > 0 && p.percentage < 95 && (p.profileId || 'default') === profileId
       );
+      // Deduplicate by contentId, keeping the furthest progress (highest position)
+      const bestByContent = new Map<string, any>();
+      for (const p of rawActive) {
+        const prev = bestByContent.get(p.contentId);
+        if (!prev || (p.position || 0) > (prev.position || 0)) {
+          bestByContent.set(p.contentId, p);
+        }
+      }
+      const activeProgress = Array.from(bestByContent.values());
       const resolved = await Promise.all(
         activeProgress.map((p) => storage.content.getById(p.contentId))
       );

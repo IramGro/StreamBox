@@ -152,11 +152,14 @@ export function HomePage() {
 
         const progressMap: Record<string, PlaybackProgress> = {};
         for (const entry of typedProgress) {
-          progressMap[entry.contentId] = entry;
+          const prev = progressMap[entry.contentId];
+          if (!prev || (entry.position || 0) > (prev.position || 0)) {
+            progressMap[entry.contentId] = entry;
+          }
         }
         setProgressByContent(progressMap);
 
-        const latestProgress = typedProgress
+        const latestProgress = Object.values(progressMap)
           .filter((entry) => entry.percentage > 0 && entry.percentage < 95)
           .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
           .slice(0, 14);
