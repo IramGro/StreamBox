@@ -119,17 +119,19 @@ export function MoviesPage() {
     };
   }, []);
 
-  const categories = useMemo(() => {
+  const categoriesCount = useMemo(() => {
     const all = new Set<string>();
     movies.forEach((movie) => movie.categories?.forEach((category) => all.add(category)));
-    return Array.from(all).sort((a, b) => a.localeCompare(b));
+    return all.size;
   }, [movies]);
 
   const genres = useMemo(() => {
     const all = new Set<string>();
     movies.forEach((movie) => movie.genres?.forEach((genre) => all.add(genre)));
-    return Array.from(all).sort((a, b) => a.localeCompare(b));
+    return Array.from(all).sort();
   }, [movies]);
+
+  const recentMinYear = new Date().getFullYear() - 1;
 
   const newCount = useMemo(() => movies.filter(isNewItem).length, [movies]);
 
@@ -151,7 +153,7 @@ export function MoviesPage() {
       result = result.filter((movie) => movie.genres?.includes(selectedGenre));
     }
     if (quickFilter === 'recent') {
-      result = result.filter((movie) => (movie.year || 0) >= 2025);
+      result = result.filter((movie) => (movie.year || 0) >= recentMinYear);
     } else if (quickFilter === 'top') {
       result = result.filter((movie) => (movie.rating || 0) >= 8);
     }
@@ -164,13 +166,16 @@ export function MoviesPage() {
       );
     }
 
+    const cmpName = (a: UIContentItem, b: UIContentItem) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+
     result.sort((a, b) => {
       if (sortBy === 'added') {
-        return (b.createdAt || 0) - (a.createdAt || 0) || a.name.localeCompare(b.name);
+        return (b.createdAt || 0) - (a.createdAt || 0);
       }
-      if (sortBy === 'name') return a.name.localeCompare(b.name);
-      if (sortBy === 'year') return (b.year || 0) - (a.year || 0) || a.name.localeCompare(b.name);
-      return (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name);
+      if (sortBy === 'name') return cmpName(a, b);
+      if (sortBy === 'year') return (b.year || 0) - (a.year || 0) || cmpName(a, b);
+      return (b.rating || 0) - (a.rating || 0) || cmpName(a, b);
     });
 
     return result;
@@ -261,9 +266,9 @@ export function MoviesPage() {
               <span className="catalog-hero-stat">
                 <strong>{movies.length.toLocaleString('es-ES')}</strong> títulos
               </span>
-              {categories.length > 0 && (
+              {categoriesCount > 0 && (
                 <span className="catalog-hero-stat">
-                  <strong>{categories.length}</strong> categorías
+                  <strong>{categoriesCount}</strong> categorías
                 </span>
               )}
               {newCount > 0 && (
@@ -374,7 +379,7 @@ export function MoviesPage() {
                 aria-pressed={quickFilter === 'recent'}
                 onClick={() => setQuickFilter((f) => (f === 'recent' ? 'none' : 'recent'))}
               >
-                Estrenos 2025+
+                Estrenos {recentMinYear}+
               </button>
               <button
                 type="button"
@@ -500,6 +505,17 @@ export function MoviesPage() {
 function MovieDetail({ movie, onClose }: { movie: UIContentItem; onClose: () => void }) {
   const [tmdb, setTmdb] = useState<TmdbMetadata | null>(null);
   const [isFav, setIsFav] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     let active = true;

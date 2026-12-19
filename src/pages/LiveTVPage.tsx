@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { filterParentalItems } from '../services/parental';
 import { getActiveProfileId } from '../services/profiles';
 import { scheduleCloudPush } from '../services/syncCloud';
 import { UIContentItem, EPGProgram } from '../models';
+import { Player } from '../player/Player';
 import { ChannelLogoImage } from '../components/ui/Image';
 import {
   CalendarIcon,
@@ -18,7 +19,8 @@ import {
 } from '../components/ui/Icons';
 import '../styles/catalog.css';
 
-const PAGE_SIZE = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv') ? 36 : 120;
+const IS_TIZEN_TV = typeof document !== 'undefined' && document.documentElement.classList.contains('tizen-tv');
+const PAGE_SIZE = IS_TIZEN_TV ? 24 : 120;
 const RECENT_LIVE_KEY = 'streambox_recent_live_v1';
 
 function loadRecentLiveIds(): string[] {
@@ -65,11 +67,15 @@ function programProgress(program: EPGProgram, now: number): number {
 }
 
 export function LiveTVPage() {
+  const navigate = useNavigate();
   const [channels, setChannels] = useState<UIContentItem[]>([]);
   const [epg, setEpg] = useState<Map<string, EPGProgram[]>>(new Map());
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'grid' | 'guide'>('grid');
+  const [viewMode, setViewMode] = useState<'split' | 'grid' | 'guide'>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 900 ? 'split' : 'grid'
+  );
+  const [previewChannel, setPreviewChannel] = useState<UIContentItem | null>(null);
   const [visibleChannels, setVisibleChannels] = useState(PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('all');
@@ -79,7 +85,12 @@ export function LiveTVPage() {
   useEffect(() => {
     loadData();
     const interval = setInterval(() => setCurrentTime(new Date()), 60000);
-    return () => clearInterval(interval);
+    const onProfileChange = () => loadData();
+    window.addEventListener('streambox:profiles-change', onProfileChange);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('streambox:profiles-change', onProfileChange);
+    };
   }, []);
 
   const loadData = async () => {
@@ -218,7 +229,27 @@ export function LiveTVPage() {
     return total;
   }, [epg]);
 
-  const visibleChannelsSlice = filteredChannels.slice(0, visibleChannels);
+  const totalPages = Math.max(1, Math.ceil(filteredChannels.length / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(0, Math.floor((visibleChannels - 1) / PAGE_SIZE)), totalPages - 1);
+  const visibleChannelsSlice = IS_TIZEN_TV
+    ? filteredChannels.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
+    : filteredChannels.slice(0, visibleChannels);
+
+  // Auto-select first channel for mini-player preview when entering split mode
+  useEffect(() => {
+    if (viewMode === 'split' && !previewChannel && filteredChannels.length > 0) {
+      setPreviewChannel(filteredChannels[0]);
+    }
+  }, [viewMode, previewChannel, filteredChannels]);
+
+  const handleSelectSplitChannel = (channel: UIContentItem) => {
+    handleOpenChannel(channel.id);
+    if (previewChannel?.id === channel.id) {
+      navigate(`/player/live/${channel.id}`);
+    } else {
+      setPreviewChannel(channel);
+    }
+  };
 
   if (loading) {
     return (
@@ -311,6 +342,16 @@ export function LiveTVPage() {
             </span>
 
             <div className="catalog-view" role="group" aria-label="Modo de vista">
+              <button
+                type="button"
+                className={`catalog-view-btn${viewMode === 'split' ? ' is-active' : ''}`}
+                aria-label="Vista TV con mini reproductor"
+                aria-pressed={viewMode === 'split'}
+                onClick={() => setViewMode('split')}
+              >
+                <LiveTvIcon size={15} />
+                <span>Vista TV</span>
+              </button>
               <button
                 type="button"
                 className={`catalog-view-btn${viewMode === 'grid' ? ' is-active' : ''}`}
@@ -420,6 +461,83 @@ export function LiveTVPage() {
               Limpiar filtros
             </button>
           </div>
+        ) : viewMode === 'split' ? (
+          <div className="live-split">
+            <div className="live-split-list" role="list" aria-label="Lista de canales">
+              {visibleChannelsSlice.map((channel) => {
+                const isActive = previewChannel?.id === channel.id;
+                const isFav = favoriteIds.has(channel.id);
+                return (
+                  <div
+                    key={channel.id}
+                    className={`live-split-item${isActive ? ' is-active' : ''}`}
+                    role="listitem"
+                  >
+                    <button
+                      type="button"
+                      className="live-split-item-btn"
+                      onClick={() => handleSelectSplitChannel(channel)}
+                    >
+                      <div className="live-split-logo">
+                        <ChannelLogoImage src={channel.logo} alt="" loading="lazy" />
+                      </div>
+                      <div className="live-split-info">
+                        <strong>{channel.name}</strong>
+                        <span>{channel.group || 'TV en vivo'}</span>
+                      </div>
+                      {isActive && <span className="live-split-badge">EN VIVO</span>}
+                    </button>
+                    <button
+                      type="button"
+                      className={`live-fav-btn${isFav ? ' is-active' : ''}`}
+                      onClick={() => toggleFavorite(channel)}
+                      aria-label={isFav ? 'Quitar de favoritos' : 'Agregar a favoritos'}
+                    >
+                      {isFav ? '♥' : '♡'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="live-split-player">
+              {previewChannel && previewChannel.streamUrl ? (
+                <>
+                  <div className="live-split-video">
+                    <Player
+                      key={previewChannel.id}
+                      source={{
+                        url: previewChannel.streamUrl,
+                        type: previewChannel.streamUrl.includes('.m3u8') ? 'hls' : 'mp4',
+                      }}
+                      content={previewChannel}
+                      autoPlay={true}
+                    />
+                  </div>
+                  <div className="live-split-player-bar">
+                    <div>
+                      <h3 className="live-split-player-title">{previewChannel.name}</h3>
+                      <p className="live-split-player-meta">
+                        {previewChannel.group || 'TV en vivo'} · Presiona OK de nuevo en el canal o aquí para pantalla completa
+                      </p>
+                    </div>
+                    <Link
+                      to={`/player/live/${previewChannel.id}`}
+                      className="catalog-btn catalog-btn--primary"
+                    >
+                      <PlayIcon size={15} />
+                      Pantalla completa
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <div className="live-split-placeholder">
+                  <LiveTvIcon size={40} />
+                  <p>Selecciona un canal de la lista para verlo aquí</p>
+                </div>
+              )}
+            </div>
+          </div>
         ) : viewMode === 'grid' ? (
           <div className="live-grid" role="list">
             {visibleChannelsSlice.map((channel) => (
@@ -438,21 +556,55 @@ export function LiveTVPage() {
           <EPGGuide channels={visibleChannelsSlice} epg={epg} currentTime={currentTime} />
         )}
 
-        {filteredChannels.length > 0 && visibleChannels < filteredChannels.length && (
-          <div className="catalog-loadmore">
-            <button
-              type="button"
-              className="catalog-loadmore-btn"
-              onClick={() => setVisibleChannels((count) => count + PAGE_SIZE)}
-            >
-              Cargar más canales
-              <ChevronDownIcon size={16} />
-            </button>
-            <span className="catalog-loadmore-hint">
-              Quedan {(filteredChannels.length - visibleChannels).toLocaleString('es-ES')} por
-              descubrir
-            </span>
-          </div>
+        {filteredChannels.length > 0 && (
+          IS_TIZEN_TV ? (
+            totalPages > 1 && (
+              <div className="catalog-loadmore" style={{ flexDirection: 'row', gap: '1rem', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="catalog-loadmore-btn"
+                  disabled={currentPage === 0}
+                  onClick={() => {
+                    setVisibleChannels(Math.max(PAGE_SIZE, currentPage * PAGE_SIZE));
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  ← Anterior
+                </button>
+                <span className="catalog-loadmore-hint">
+                  Página {currentPage + 1} de {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="catalog-loadmore-btn"
+                  disabled={currentPage >= totalPages - 1}
+                  onClick={() => {
+                    setVisibleChannels((currentPage + 2) * PAGE_SIZE);
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  Siguiente →
+                </button>
+              </div>
+            )
+          ) : (
+            visibleChannels < filteredChannels.length && (
+              <div className="catalog-loadmore">
+                <button
+                  type="button"
+                  className="catalog-loadmore-btn"
+                  onClick={() => setVisibleChannels((count) => count + PAGE_SIZE)}
+                >
+                  Cargar más canales
+                  <ChevronDownIcon size={16} />
+                </button>
+                <span className="catalog-loadmore-hint">
+                  Quedan {(filteredChannels.length - visibleChannels).toLocaleString('es-ES')} por
+                  descubrir
+                </span>
+              </div>
+            )
+          )
         )}
 
         {programCount === 0 && viewMode === 'grid' && (

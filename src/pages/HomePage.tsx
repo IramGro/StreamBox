@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { getActiveProfileId } from '../services/profiles';
+import { getParentalConfig, isAdultItem } from '../services/parental';
 import { PlaybackProgress, Provider, UIContentItem } from '../models';
 import { ChannelLogoImage, PosterImage } from '../components/ui/Image';
 import {
@@ -106,6 +107,7 @@ export function HomePage() {
 
     const loadData = async () => {
       try {
+        const fetchSize = IS_TIZEN_TV ? 20 : 60;
         const [providersData, progressData, latestMovies, latestSeries, latestLive, topRatedMovies] =
           await Promise.all([
             storage.providers.getAll(),
@@ -114,25 +116,25 @@ export function HomePage() {
               type: ['movie'],
               sortBy: 'createdAt',
               sortOrder: 'desc',
-              pageSize: 60,
+              pageSize: fetchSize,
             }),
             storage.content.getAll({
               type: ['series'],
               sortBy: 'createdAt',
               sortOrder: 'desc',
-              pageSize: 60,
+              pageSize: fetchSize,
             }),
             storage.content.getAll({
               type: ['live'],
               sortBy: 'createdAt',
               sortOrder: 'desc',
-              pageSize: 60,
+              pageSize: fetchSize,
             }),
             storage.content.getAll({
               type: ['movie'],
               sortBy: 'rating',
               sortOrder: 'desc',
-              pageSize: 30,
+              pageSize: IS_TIZEN_TV ? 20 : 30,
             }),
           ]);
 
@@ -146,8 +148,10 @@ export function HomePage() {
         const enabledProviders = new Set(
           typedProviders.filter((provider) => provider.isEnabled !== false).map((provider) => provider.id)
         );
+        const hideAdult = getParentalConfig().hideAdult;
         const isVisible = (item: UIContentItem) =>
-          enabledProviders.size === 0 || enabledProviders.has(item.providerId);
+          (enabledProviders.size === 0 || enabledProviders.has(item.providerId)) &&
+          (!hideAdult || !isAdultItem(item));
 
         setProviders(typedProviders);
 
@@ -549,6 +553,7 @@ const HomeRow = React.memo(function HomeRow({
       <div className="home-row">
         <button
           type="button"
+          tabIndex={IS_TIZEN_TV ? -1 : 0}
           className="home-row-arrow home-row-arrow--left"
           onClick={() => scrollRow(-1)}
           disabled={edges.start}
@@ -571,6 +576,7 @@ const HomeRow = React.memo(function HomeRow({
 
         <button
           type="button"
+          tabIndex={IS_TIZEN_TV ? -1 : 0}
           className="home-row-arrow home-row-arrow--right"
           onClick={() => scrollRow(1)}
           disabled={edges.end}
@@ -655,7 +661,10 @@ function DetailsModal({ item, onClose }: { item: UIContentItem; onClose: () => v
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' || event.keyCode === 10009 || event.key === 'XF86Back') {
+        event.preventDefault();
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
 

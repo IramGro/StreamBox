@@ -193,8 +193,10 @@ export function SeriesPage() {
   const genres = useMemo(() => {
     const all = new Set<string>();
     series.forEach((item) => item.genres?.forEach((genre) => all.add(genre)));
-    return Array.from(all).sort((a, b) => a.localeCompare(b));
+    return Array.from(all).sort();
   }, [series]);
+
+  const recentMinYear = new Date().getFullYear() - 1;
 
   const newCount = useMemo(() => series.filter(isNewItem).length, [series]);
 
@@ -213,7 +215,7 @@ export function SeriesPage() {
       result = result.filter((item) => item.genres?.includes(selectedGenre));
     }
     if (quickFilter === 'recent') {
-      result = result.filter((item) => (item.year || 0) >= 2025);
+      result = result.filter((item) => (item.year || 0) >= recentMinYear);
     } else if (quickFilter === 'top') {
       result = result.filter((item) => (item.rating || 0) >= 8);
     }
@@ -226,13 +228,16 @@ export function SeriesPage() {
       );
     }
 
+    const cmpName = (a: UIContentItem, b: UIContentItem) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+
     result.sort((a, b) => {
       if (sortBy === 'added') {
-        return (b.createdAt || 0) - (a.createdAt || 0) || a.name.localeCompare(b.name);
+        return (b.createdAt || 0) - (a.createdAt || 0);
       }
-      if (sortBy === 'name') return a.name.localeCompare(b.name);
-      if (sortBy === 'year') return (b.year || 0) - (a.year || 0) || a.name.localeCompare(b.name);
-      return (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name);
+      if (sortBy === 'name') return cmpName(a, b);
+      if (sortBy === 'year') return (b.year || 0) - (a.year || 0) || cmpName(a, b);
+      return (b.rating || 0) - (a.rating || 0) || cmpName(a, b);
     });
 
     return result;
@@ -475,7 +480,7 @@ export function SeriesPage() {
                 aria-pressed={quickFilter === 'recent'}
                 onClick={() => setQuickFilter((f) => (f === 'recent' ? 'none' : 'recent'))}
               >
-                Estrenos 2025+
+                Estrenos {recentMinYear}+
               </button>
               <button
                 type="button"
@@ -624,6 +629,17 @@ function SeriesDetail({
   const totalSeasons = series.seasonCount || seasons.length;
   const totalEpisodes = series.episodeCount || allEpisodesCount;
   const hasRating = typeof series.rating === 'number' && series.rating > 0;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   return (
     <div className="catalog-page series-detail">
