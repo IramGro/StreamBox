@@ -53,8 +53,26 @@ function rewriteIpHost(urlString) {
   return urlString;
 }
 
+const FALLBACK_UAS = [
+  'VLC/3.0.20 LibVLC/3.0.20',
+  'IPTVSmartersPro',
+];
+
 async function fetchFollowingRedirects(target, headers, redirects = 0, method = 'GET') {
-  const response = await fetch(target, { headers, redirect: 'manual', method });
+  let response = await fetch(target, { headers, redirect: 'manual', method });
+
+  // If upstream returns 403 on the initial request, retry with IPTV player User-Agents
+  if (response.status === 403 && redirects === 0) {
+    for (const ua of FALLBACK_UAS) {
+      const retryHeaders = { ...headers, 'user-agent': ua };
+      const retryRes = await fetch(target, { headers: retryHeaders, redirect: 'manual', method });
+      if (retryRes.status !== 403) {
+        response = retryRes;
+        headers = retryHeaders;
+        break;
+      }
+    }
+  }
 
   if (response.status >= 300 && response.status < 400) {
     const location = response.headers.get('location');
