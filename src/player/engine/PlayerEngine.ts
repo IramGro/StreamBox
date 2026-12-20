@@ -457,10 +457,17 @@ export class HlsJsEngine implements IPlayerEngine {
       const isHLS = url.includes('.m3u8') || source.type === 'hls';
 
       if (isHLS && this.HlsStatic?.isSupported()) {
-        // Use HLS.js (desktop Chrome/Edge/Firefox, Tizen) with custom headers
+        // Use HLS.js with IPTV-friendly timeouts/retries (sports/NFL restreams often wake up slowly)
         const hlsConfig: any = {
           enableWorker: true,
-          lowLatencyMode: true,
+          lowLatencyMode: false,
+          manifestLoadingTimeOut: 20000,
+          manifestLoadingMaxRetry: 4,
+          manifestLoadingRetryDelay: 1000,
+          levelLoadingTimeOut: 20000,
+          levelLoadingMaxRetry: 4,
+          fragLoadingTimeOut: 20000,
+          fragLoadingMaxRetry: 4,
           ...(this.config.hlsjsConfig || {}),
         };
 
@@ -476,35 +483,72 @@ export class HlsJsEngine implements IPlayerEngine {
           };
         }
 
-        this.hls = new this.HlsStatic.Hls(hlsConfig);
-        this.setupHlsEvents();
-        this.hls.loadSource(proxyMediaUrl(url));
-        this.hls.attachMedia(this.video);
+        const loadWithHls = async (targetUrl: string): Promise<void> => {
+          if (this.hls) {
+            this.hls.destroy();
+            this.hls = null;
+          }
+          this.hls = new this.HlsStatic!.Hls(hlsConfig);
+          this.setupHlsEvents();
+          this.hls.loadSource(targetUrl);
+          this.hls.attachMedia(this.video!);
 
-        await new Promise<void>((resolve, reject) => {
-          if (!this.HlsStatic) { reject(new Error('HLS not loaded')); return; }
-          const Events = this.HlsStatic.Events;
-          const cleanup = () => {
-            this.hls?.off(Events.MANIFEST_PARSED, onLoad);
-            this.hls?.off(Events.ERROR, onError);
-          };
-          const onLoad = () => {
-            cleanup();
-            // Merge API tracks with HLS tracks after manifest parsed
-            if (this.apiAudioTracks.length || this.apiSubtitleTracks.length) {
-              this.applyApiTracks();
-            }
-            resolve();
-          };
-          const onError = (_e: any, err: any) => {
-            if (err.fatal) {
+          await new Promise<void>((resolve, reject) => {
+            if (!this.HlsStatic) { reject(new Error('HLS not loaded')); return; }
+            const Events = this.HlsStatic.Events;
+            const cleanup = () => {
+              this.hls?.off(Events.MANIFEST_PARSED, onLoad);
+              this.hls?.off(Events.ERROR, onError);
+            };
+            const onLoad = () => {
               cleanup();
-              reject(new Error(err.details));
+              if (this.apiAudioTracks.length || this.apiSubtitleTracks.length) {
+                this.applyApiTracks();
+              }
+              resolve();
+            };
+            const onError = (_e: any, err: any) => {
+              if (err.fatal) {
+                cleanup();
+                reject(new Error(err.details));
+              }
+            };
+            this.hls?.on(Events.MANIFEST_PARSED, onLoad);
+            this.hls?.on(Events.ERROR, onError);
+          });
+        };
+
+        const primaryUrl = proxyMediaUrl(url);
+        try {
+          await loadWithHls(primaryUrl);
+        } catch (hlsErr) {
+          // Retry 1: if direct URL failed (CORS / redirect / bare-IP), try via Cloudflare Worker proxy
+          const fallbackProxy = proxyMediaUrlFallback(url);
+          if (fallbackProxy && fallbackProxy !== primaryUrl) {
+            try {
+              console.warn('HLS primary failed, retrying via proxy:', hlsErr);
+              await loadWithHls(fallbackProxy);
+            } catch (proxyErr) {
+              // Retry 2: fallback to native <video src> (Tizen/Safari handle HEVC/AC3/TS natively)
+              if (this.hls) {
+                this.hls.destroy();
+                this.hls = null;
+              }
+              console.warn('HLS proxy failed, falling back to native video element:', proxyErr);
+              this.video.src = fallbackProxy;
+              await this.video.load();
             }
-          };
-          this.hls?.on(Events.MANIFEST_PARSED, onLoad);
-          this.hls?.on(Events.ERROR, onError);
-        });
+          } else if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
+            if (this.hls) {
+              this.hls.destroy();
+              this.hls = null;
+            }
+            this.video.src = primaryUrl;
+            await this.video.load();
+          } else {
+            throw hlsErr;
+          }
+        }
       } else if (isHLS && this.video.canPlayType('application/vnd.apple.mpegurl')) {
         // Native HLS (Safari, iOS, some Android).
         // Only for actual HLS sources: Edge/Safari also report HLS support for
