@@ -95,13 +95,20 @@ export function PlayerPage() {
 
   const nextEpisodeItem = React.useMemo(() => {
     if (!content || (content.type !== 'episode' && content.type !== 'series')) return null;
+    const curSeriesId = (content as any).seriesId;
+    const curSeason = Number((content as any).seasonNumber || 1);
+    const curEp = Number((content as any).episodeNumber || 0);
+    const sameSeries = relatedContent.filter(
+      (c) => c.type === 'episode' && (!curSeriesId || (c as any).seriesId === curSeriesId)
+    );
     return (
-      relatedContent.find(
-        (c) =>
-          c.type === 'episode' &&
-          (c as any).seasonNumber === (content as any).seasonNumber &&
-          (c as any).episodeNumber === ((content as any).episodeNumber || 0) + 1
-      ) || null
+      sameSeries.find(
+        (c) => Number((c as any).seasonNumber || 1) === curSeason && Number((c as any).episodeNumber || 0) === curEp + 1
+      ) ||
+      sameSeries.find(
+        (c) => Number((c as any).seasonNumber || 1) === curSeason + 1 && Number((c as any).episodeNumber || 0) === 1
+      ) ||
+      null
     );
   }, [content, relatedContent]);
 
@@ -314,14 +321,27 @@ export function PlayerPage() {
         console.warn('Could not load progress (non-fatal):', err);
       }
 
-      // Load related content (non-critical)
+      // Load related content (for episodes, load all episodes of the same series so Next Episode always works)
       try {
-        const related = await storage.content.getAll({
-          providers: [item.providerId],
-          type: [contentType],
-          pageSize: 20
-        });
-        setRelatedContent(related.items.filter(c => c.id !== id));
+        if (contentType === 'episode') {
+          const allEps = await storage.content.getAll({
+            providers: item.providerId ? [item.providerId] : undefined,
+            type: ['episode'],
+            pageSize: 5000,
+          });
+          const itemSeriesId = (item as any).seriesId;
+          const seriesEps = itemSeriesId
+            ? allEps.items.filter((c) => c.id !== id && (c as any).seriesId === itemSeriesId)
+            : allEps.items.filter((c) => c.id !== id);
+          setRelatedContent(seriesEps);
+        } else {
+          const related = await storage.content.getAll({
+            providers: [item.providerId],
+            type: [contentType],
+            pageSize: 20
+          });
+          setRelatedContent(related.items.filter(c => c.id !== id));
+        }
       } catch (err) {
         console.warn('Could not load related content (non-fatal):', err);
       }
