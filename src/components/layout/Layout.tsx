@@ -114,7 +114,8 @@ export function Layout({ children }: LayoutProps) {
 
   useEffect(() => {
     setSidebarOpen(false);
-  }, [location.pathname]);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [location.pathname, location.search]);
 
   const { focusDirectional } = useFocusManagement();
 

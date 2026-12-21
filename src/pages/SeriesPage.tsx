@@ -634,6 +634,7 @@ function SeriesDetail({
   const [isFav, setIsFav] = useState(false);
 
   useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     let active = true;
     const profileId = getActiveProfileId();
     storage.favorites.getAll().then((list) => {
