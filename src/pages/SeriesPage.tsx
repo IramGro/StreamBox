@@ -812,11 +812,13 @@ function EpisodeRow({
   progress?: PlaybackProgress;
 }) {
   const percentage =
-    progress && progress.duration > 0
-      ? Math.min(100, Math.max(0, (progress.position / progress.duration) * 100))
-      : 0;
-  const isWatched = percentage >= 95;
-  const inProgress = percentage > 0 && percentage < 95;
+    progress?.completed || (progress?.percentage ?? 0) >= 90
+      ? 100
+      : progress && progress.duration > 0
+        ? Math.min(100, Math.max(0, (progress.position / progress.duration) * 100))
+        : (progress?.percentage ?? 0);
+  const isWatched = Boolean(progress?.completed) || percentage >= 90;
+  const inProgress = percentage > 0 && !isWatched;
   const episodeNumber = episode.episodeNumber ?? number;
   const metaParts = [
     `T${getSeason(episode)} E${episodeNumber}`,

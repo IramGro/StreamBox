@@ -741,6 +741,8 @@ class XtreamSyncService {
         const contentId = `series_${this.providerId}_${xtreamId}`;
         const existing = await storage.content.getById(contentId);
         const releaseTime = this.parseDate(serie.releaseDate);
+        const lastModNum = Number(serie.last_modified);
+        const lastModAt = Number.isFinite(lastModNum) && lastModNum > 0 ? lastModNum * 1000 : Date.now();
         const categoryName = serie.category_id ? categoryNames.get(String(serie.category_id)) : undefined;
         const rating = serie.rating_5based
           ? serie.rating_5based * 2
@@ -771,7 +773,7 @@ class XtreamSyncService {
             headers: { 'User-Agent': 'STREAMBOX/1.0 (compatible; HLS.js)', 'Referer': this.getBaseUrl() },
           },
           availability: 'available',
-          createdAt: existing?.createdAt || Date.now(),
+          createdAt: Number.isFinite(lastModNum) && lastModNum > 0 ? lastModAt : (existing?.createdAt || lastModAt),
           updatedAt: Date.now(),
         });
 
