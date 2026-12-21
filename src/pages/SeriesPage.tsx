@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { storage } from '../services/storage';
 import { filterParentalItems } from '../services/parental';
+import { getActiveProfileId } from '../services/profiles';
+import { scheduleCloudPush } from '../services/syncCloud';
 import { createXtreamSync } from '../services/xtream/sync';
 import { PlaybackProgress, UIContentItem } from '../models';
 import { MediaCard } from '../components/catalog/MediaCard';
@@ -629,6 +631,44 @@ function SeriesDetail({
   const totalSeasons = series.seasonCount || seasons.length;
   const totalEpisodes = series.episodeCount || allEpisodesCount;
   const hasRating = typeof series.rating === 'number' && series.rating > 0;
+  const [isFav, setIsFav] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const profileId = getActiveProfileId();
+    storage.favorites.getAll().then((list) => {
+      if (!active) return;
+      setIsFav(
+        list.some((f: any) => f.contentId === series.id && (f.profileId || 'default') === profileId)
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [series.id]);
+
+  const toggleFavorite = async () => {
+    const next = !isFav;
+    setIsFav(next);
+    const profileId = getActiveProfileId();
+    try {
+      if (next) {
+        await storage.favorites.add({
+          id: `fav_${profileId}_${series.id}`,
+          contentId: series.id,
+          providerId: series.providerId,
+          contentType: 'series',
+          addedAt: Date.now(),
+          profileId,
+        } as any);
+      } else {
+        await storage.favorites.remove(series.id, profileId);
+      }
+      scheduleCloudPush();
+    } catch {
+      setIsFav(!next);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -699,6 +739,9 @@ function SeriesDetail({
                   Reproducir T{selectedSeason} E{firstEpisode.episodeNumber ?? 1}
                 </Link>
               )}
+              <button type="button" className="catalog-btn catalog-btn--ghost" onClick={toggleFavorite}>
+                {isFav ? '♥ En mi lista' : '♡ Mi lista'}
+              </button>
               <button type="button" className="catalog-btn catalog-btn--ghost" onClick={onClose}>
                 <ArrowLeftIcon size={16} />
                 Volver a series
