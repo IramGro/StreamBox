@@ -368,7 +368,7 @@ export function PlayerPage() {
   };
 
   const handleProgress = useCallback(async (currentTime: number, duration: number) => {
-    if (!content || currentTime < 10) return;
+    if (!content || content.type === 'live' || currentTime < 10) return;
     
     const percentage = (currentTime / duration) * 100;
 

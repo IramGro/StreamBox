@@ -32,7 +32,11 @@ export function ContinueWatchingPage() {
       const profileId = getActiveProfileId();
       const progressData = await storage.progress.getAll();
       const rawActive = progressData.filter(
-        (p: any) => p.percentage > 0 && p.percentage < 95 && (p.profileId || 'default') === profileId
+        (p: any) =>
+          p.percentage > 0 &&
+          p.percentage < 95 &&
+          p.contentType !== 'live' &&
+          (p.profileId || 'default') === profileId
       );
       // Deduplicate by contentId, keeping the furthest progress (highest position)
       const bestByContent = new Map<string, any>();
@@ -56,18 +60,33 @@ export function ContinueWatchingPage() {
       const resolvedSeries = await Promise.all(
         uniqueSeriesIds.map((sid) => storage.content.getById(sid as string))
       );
-      const seriesPosterMap = new Map(
+      const seriesMap = new Map(
         resolvedSeries
-          .filter((s): s is UIContentItem => Boolean(s && (s.poster || s.backdrop)))
-          .map((s) => [s.id, s.poster || s.backdrop])
+          .filter((s): s is UIContentItem => Boolean(s))
+          .map((s) => [s.id, s])
       );
 
       const hideAdult = getParentalConfig().hideAdult;
       const filtered = activeProgress
         .map((p: any): ProgressWithContent => {
-          const fallbackPoster = p.poster || (p.seriesId ? seriesPosterMap.get(p.seriesId) : undefined);
+          const parentSeries = p.seriesId ? seriesMap.get(p.seriesId) : undefined;
+          const fallbackPoster = p.poster || parentSeries?.poster || parentSeries?.backdrop;
+          const epLabel =
+            p.seasonNumber || p.episodeNumber
+              ? `T${p.seasonNumber || 1} E${p.episodeNumber || 1}`
+              : '';
+          const isGenericTitle =
+            !p.title || p.title === 'Reproduciendo' || p.title === 'Continuar viendo';
+          const fallbackName = !isGenericTitle
+            ? p.title
+            : parentSeries?.name
+              ? epLabel
+                ? `${parentSeries.name} · ${epLabel}`
+                : parentSeries.name
+              : epLabel || 'Continuar viendo';
           const found = contentMap.get(p.contentId);
           if (found) {
+            if (found.type === 'live') return { ...p, content: undefined };
             return {
               ...p,
               content: found.poster ? found : { ...found, poster: fallbackPoster },
@@ -81,7 +100,7 @@ export function ContinueWatchingPage() {
                 id: p.contentId,
                 providerId: p.providerId || '',
                 type: p.contentType || 'movie',
-                name: p.title || 'Continuar viendo',
+                name: fallbackName,
                 poster: fallbackPoster,
                 streamUrl: p.streamUrl,
                 categories: [],
@@ -94,7 +113,7 @@ export function ContinueWatchingPage() {
           }
           return { ...p, content: undefined };
         })
-        .filter((p) => p.content && (!hideAdult || !isAdultItem(p.content)))
+        .filter((p) => p.content && p.content.type !== 'live' && (!hideAdult || !isAdultItem(p.content)))
         .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt);
 
       setItems(filtered);

@@ -58,13 +58,16 @@ function contentHref(item: UIContentItem): string {
 function buildCardMeta(item: UIContentItem, progress?: PlaybackProgress): string {
   const parts: string[] = [];
 
+  if (item.type === 'episode' && (item.seasonNumber || item.episodeNumber)) {
+    const s = item.seasonNumber || 1;
+    const e = item.episodeNumber || 1;
+    parts.push(`T${s} E${e}`);
+  }
+
   if (progress) {
     const remaining = Math.max(0, (progress.duration || item.duration || 0) - progress.position);
     if (remaining > 0) parts.push(`${formatDuration(remaining)} restantes`);
   } else if (item.type === 'episode') {
-    if (item.seasonNumber && item.episodeNumber) {
-      parts.push(`T${item.seasonNumber} E${item.episodeNumber}`);
-    }
     const duration = formatDuration(item.duration);
     if (duration) parts.push(duration);
   } else if (item.type === 'series') {
@@ -165,7 +168,12 @@ export function HomePage() {
         setProgressByContent(progressMap);
 
         const latestProgress = Object.values(progressMap)
-          .filter((entry) => entry.percentage > 0 && entry.percentage < 95)
+          .filter(
+            (entry: any) =>
+              entry.percentage > 0 &&
+              entry.percentage < 95 &&
+              entry.contentType !== 'live'
+          )
           .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
           .slice(0, 14);
 
@@ -174,7 +182,23 @@ export function HomePage() {
             const found = await storage.content.getById(entry.contentId);
             const parentSeries = entry.seriesId ? await storage.content.getById(entry.seriesId) : null;
             const fallbackPoster = entry.poster || parentSeries?.poster || parentSeries?.backdrop;
+            const epLabel =
+              entry.seasonNumber || entry.episodeNumber
+                ? `T${entry.seasonNumber || 1} E${entry.episodeNumber || 1}`
+                : '';
+            const isGenericTitle =
+              !entry.title ||
+              entry.title === 'Reproduciendo' ||
+              entry.title === 'Continuar viendo';
+            const fallbackName = !isGenericTitle
+              ? entry.title
+              : parentSeries?.name
+                ? epLabel
+                  ? `${parentSeries.name} · ${epLabel}`
+                  : parentSeries.name
+                : epLabel || 'Continuar viendo';
             if (found) {
+              if (found.type === 'live') return null;
               return found.poster ? found : { ...found, poster: fallbackPoster };
             }
             if (entry.title || entry.streamUrl) {
@@ -182,7 +206,7 @@ export function HomePage() {
                 id: entry.contentId,
                 providerId: entry.providerId || '',
                 type: entry.contentType || 'movie',
-                name: entry.title || 'Continuar viendo',
+                name: fallbackName,
                 poster: fallbackPoster,
                 streamUrl: entry.streamUrl,
                 categories: [],
