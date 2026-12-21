@@ -606,7 +606,8 @@ class XtreamSyncService {
         const contentId = `vod_${this.providerId}_${stream.stream_id}`;
         const existing = await storage.content.getById(contentId);
         const ext = stream.container_extension || 'mp4';
-        const addedAt = typeof stream.added === 'number' ? stream.added * 1000 : Date.now();
+        const addedNum = Number(stream.added);
+        const addedAt = Number.isFinite(addedNum) && addedNum > 0 ? addedNum * 1000 : Date.now();
         const categoryName = categoryNames.get(String(stream.category_id));
         const rating = stream.rating_5based
           ? stream.rating_5based * 2
@@ -629,7 +630,7 @@ class XtreamSyncService {
           backdrop: this.fixImageUrl(stream.stream_icon),
           genres: categoryName ? [categoryName] : ['General'],
           categories: stream.category_id ? [`vod_cat_${this.providerId}_${stream.category_id}`] : [],
-          year: stream.added ? new Date(stream.added * 1000).getFullYear() : undefined,
+          year: Number.isFinite(addedNum) && addedNum > 0 ? new Date(addedNum * 1000).getFullYear() : undefined,
           rating,
           streamUrl: `${this.getBaseUrl()}/movie/${this.username}/${this.password}/${stream.stream_id}.${ext}`,
           metadata: {
@@ -641,7 +642,7 @@ class XtreamSyncService {
             ...existingTracks
           },
           availability: 'available',
-          createdAt: existing?.createdAt || addedAt,
+          createdAt: Number.isFinite(addedNum) && addedNum > 0 ? addedAt : (existing?.createdAt || addedAt),
           updatedAt: Date.now(),
         });
 
