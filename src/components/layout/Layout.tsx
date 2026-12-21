@@ -12,6 +12,8 @@ import { GlobalSearchModal } from '../search/GlobalSearchModal';
 import { ProfileModal } from '../profiles/ProfileModal';
 import { getActiveProfile, UserProfile } from '../../services/profiles';
 import { getSyncCode, pullSyncFromCloud } from '../../services/syncCloud';
+import { createXtreamSync } from '../../services/xtream/sync';
+import { Provider } from '../../models';
 import '../../styles/layout.css';
 
 interface NavItem {
@@ -46,6 +48,41 @@ export function Layout({ children }: LayoutProps) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeProfile, setActiveProfileState] = useState<UserProfile>(() => getActiveProfile());
   const [providersCount, setProvidersCount] = useState(0);
+  const [catalogSyncing, setCatalogSyncing] = useState(false);
+  const [syncToast, setSyncToast] = useState<string | null>(null);
+
+  const handleGlobalCatalogSync = async () => {
+    if (catalogSyncing) return;
+    setCatalogSyncing(true);
+    setSyncToast('Actualizando catálogo...');
+    try {
+      const allProviders = (await storage.providers.getAll()) as Provider[];
+      const xtreamProviders = allProviders.filter((p) => p.type === 'xtream' && p.isEnabled !== false);
+      if (xtreamProviders.length === 0) {
+        setSyncToast('No hay proveedores Xtream para actualizar');
+        setTimeout(() => setSyncToast(null), 2500);
+        return;
+      }
+      let total = 0;
+      for (const provider of xtreamProviders) {
+        try {
+          const syncService = createXtreamSync(provider);
+          const result = await syncService.syncAll();
+          total += (result.content?.added || 0) + (result.content?.updated || 0);
+        } catch {
+          // continue with next provider
+        }
+      }
+      window.dispatchEvent(new CustomEvent('streambox:profiles-change'));
+      setSyncToast(total > 0 ? `Catálogo actualizado (${total.toLocaleString('es-ES')} títulos)` : 'Catálogo al día');
+      setTimeout(() => setSyncToast(null), 3000);
+    } catch {
+      setSyncToast('Error al actualizar catálogo');
+      setTimeout(() => setSyncToast(null), 3000);
+    } finally {
+      setCatalogSyncing(false);
+    }
+  };
 
   useEffect(() => {
     storage.providers.getAll().then(p => setProvidersCount(p.length));
@@ -238,6 +275,31 @@ export function Layout({ children }: LayoutProps) {
           </button>
           <button
             type="button"
+            className="app-topbar-icon-btn"
+            onClick={handleGlobalCatalogSync}
+            disabled={catalogSyncing}
+            aria-label="Actualizar catálogo"
+            title={catalogSyncing ? 'Actualizando catálogo...' : 'Actualizar catálogo'}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={catalogSyncing ? { opacity: 0.6 } : undefined}
+            >
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 16h5v5" />
+            </svg>
+          </button>
+          <button
+            type="button"
             className="app-topbar-profile-btn"
             onClick={() => setProfileOpen(true)}
             aria-label={`Perfil: ${activeProfile.name}`}
@@ -250,6 +312,28 @@ export function Layout({ children }: LayoutProps) {
           </button>
         </div>
       </header>
+
+      {syncToast && (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            top: '74px',
+            right: '18px',
+            zIndex: 9999,
+            background: 'rgba(20, 20, 26, 0.96)',
+            border: '1px solid rgba(229, 9, 20, 0.55)',
+            color: '#fff',
+            padding: '10px 16px',
+            borderRadius: '10px',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+          }}
+        >
+          {catalogSyncing ? '⟳ ' : '✓ '}
+          {syncToast}
+        </div>
+      )}
 
       <aside
         className={`app-sidebar${sidebarOpen ? ' is-open' : ''}`}
