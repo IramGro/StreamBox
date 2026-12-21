@@ -728,13 +728,31 @@ export class HlsJsEngine implements IPlayerEngine {
       }
       return;
     }
-    // For non-HLS (native/MP4), find the track in our merged list and update state
-    const track = this.audioTracks.find(t => t.id === trackId);
+    // For non-HLS (native/MP4/MKV), update state and switch native video.audioTracks when supported (Safari / Tizen)
+    const trackIndex = this.audioTracks.findIndex(t => t.id === trackId);
+    const track = trackIndex >= 0 ? this.audioTracks[trackIndex] : undefined;
     if (track) {
       this.currentAudioTrack = track;
       this.updateState({ currentAudioTrack: track });
-      // Note: HTML5 video doesn't support switching audio tracks in MP4 without MSE
-      // The browser will play the default track. This is a limitation of HTML5.
+      const nativeTracks: any = (this.video as any)?.audioTracks;
+      if (nativeTracks && nativeTracks.length > 0) {
+        let matched = false;
+        for (let i = 0; i < nativeTracks.length; i++) {
+          const nt = nativeTracks[i];
+          const isMatch =
+            (track.language && nt.language && nt.language.toLowerCase() === track.language.toLowerCase()) ||
+            (track.label && nt.label && nt.label === track.label);
+          if (isMatch && !matched) {
+            nt.enabled = true;
+            matched = true;
+          } else {
+            nt.enabled = false;
+          }
+        }
+        if (!matched && trackIndex < nativeTracks.length) {
+          nativeTracks[trackIndex].enabled = true;
+        }
+      }
     }
   }
 
